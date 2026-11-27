@@ -17,6 +17,16 @@
 //  0 means don't bypass the PAGE FAULT
 uint8 bypassInstrLength = 0;
 
+uint32 *getPTEfromVA(uint32 *dir, uint32 va) {
+  int x = PTX(va);
+  uint32 *pt;
+  int ret = get_page_table(dir, va, &pt);
+  if (ret != TABLE_IN_MEMORY) {
+    panic("something wrong in allocating page");
+  }
+  return &pt[x];
+}
+
 //===============================
 // REPLACEMENT STRATEGIES
 //===============================
@@ -297,13 +307,14 @@ int get_optimal_num_faults(struct WS_List *initWorkingSet, int maxWSSize, struct
 
 void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
 #if USE_KHEAP
-  struct WorkingSetElement *victimWSElement = NULL;
+  struct WorkingSetElement *t2WSElement = NULL;
   uint32 activeWSSize = LIST_SIZE(&(faulted_env->page_WS_active_list));
   uint32 secondWSSize = LIST_SIZE(&(faulted_env->page_WS_second_list));
 #else
   int iWS = faulted_env->page_last_WS_index;
   uint32 activeWSSize = env_page_ws_get_size(faulted_env);
 #endif
+
   if (activeWSSize + secondWSSize < (faulted_env->page_WS_max_size)) {
     if (isPageReplacmentAlgorithmFIFO()) {
       // TODO: [PROJECT'26.GM#3] FAULT HANDLER I - [12] Placement
@@ -342,27 +353,210 @@ void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
         struct WorkingSetElement *n_element = env_page_ws_list_create_element(faulted_env, fault_va);
         LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list), n_element);
       }
+
     } else if (isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX)) {
       // TODO: [PROJECT'26.IM#1] FAULT HANDLER II - [2] LRU Placement
       // Your code is here
       // Comment the following line
-      panic("page_fault_handler().LRU PLACEMENT is not implemented yet...!!");
+      // panic("page_fault_handler().LRU PLACEMENT is not implemented yet...!!");
+      // struct WorkingSetElement *ele;
+      // LIST_FOREACH(ele, &(faulted_env->page_WS_active_list), WorkingSetElement) {
+      // }
+      // LIST_LAST(head)
+      if (activeWSSize >= ((faulted_env->page_WS_max_size) - (faulted_env->page_2nd_WS_size))) {
+        struct WorkingSetElement *tail_ele = LIST_LAST(&(faulted_env->page_WS_active_list));
+        LIST_REMOVE(&(faulted_env->page_WS_active_list), tail_ele);
+        LIST_INSERT_HEAD(&(faulted_env->page_WS_second_list), tail_ele);
+        uint32 *pteT = getPTEfromVA(faulted_env->env_page_directory, tail_ele->virtual_address);
+        *pteT = *pteT & ~PERM_PRESENT;
+        tlb_invalidate(faulted_env->env_page_directory, (void *)ROUNDDOWN(tail_ele->virtual_address, PAGE_SIZE));
+      }
+
+      ////////////////////////////////////////////////////////////////////////
+      struct WorkingSetElement *ele = LIST_FIRST(&(faulted_env->page_WS_second_list));
+      uint32 count = 0;
+      int found = 0;
+      secondWSSize = LIST_SIZE(&(faulted_env->page_WS_second_list));
+      while (ele != NULL && count < secondWSSize) {
+        if (fault_va != ele->virtual_address) {
+          ele = LIST_NEXT((ele));
+        } else {
+          found = 1;
+          break;
+        }
+        count++;
+      }
+      if (found) {
+        LIST_REMOVE(&(faulted_env->page_WS_second_list), ele);
+        LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), ele);
+      } else {
+        struct FrameInfo *frame = NULL;
+        if (allocate_frame(&frame) != 0) {
+          panic("there is no free frames");
+        }
+        uint32 *fault_pte = getPTEfromVA(faulted_env->env_page_directory, fault_va);
+        int perm = *fault_pte & 0xFFF;
+        map_frame(faulted_env->env_page_directory, frame, fault_va, perm);
+
+        int ret2 = pf_read_env_page(faulted_env, (void *)fault_va);
+        if (ret2 == E_PAGE_NOT_EXIST_IN_PF) {
+          bool is_s = (fault_va >= USTACKBOTTOM && fault_va < USTACKTOP);
+          bool is_h = (fault_va >= USER_HEAP_START && fault_va < USER_HEAP_MAX);
+
+          if (is_s || is_h) {
+            struct WorkingSetElement *n_element = env_page_ws_list_create_element(faulted_env, fault_va);
+            LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), n_element);
+          } else {
+            unmap_frame(faulted_env->env_page_directory, fault_va);
+            cprintf("the address is not exist in page file");
+            env_exit();
+          }
+          memset((void *)ROUNDDOWN(fault_va, PAGE_SIZE), 0, PAGE_SIZE);
+        }
+        struct WorkingSetElement *n_ele = env_page_ws_list_create_element(faulted_env, fault_va);
+        LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), n_ele);
+      }
+
+      uint32 *pteH = getPTEfromVA(faulted_env->env_page_directory, fault_va);
+      *pteH = *pteH | PERM_PRESENT;
+      tlb_invalidate(faulted_env->env_page_directory, (void *)ROUNDDOWN(fault_va, PAGE_SIZE));
     }
   } else {
     if (isPageReplacmentAlgorithmFIFO()) {
       // TODO: [PROJECT'26.IM#1] FAULT HANDLER II - [1] FIFO Replacement
       // Your code is here
       // Comment the following line
-      panic("page_fault_handler().FIFO REPLACEMENT is not implemented yet...!!");
+      // panic("page_fault_handler().FIFO REPLACEMENT is not implemented yet...!!");
+      struct FrameInfo *frame = NULL;
+      int ret1 = allocate_frame(&frame);
+      if (ret1 != 0) {
+        panic("there is no free frames");
+      }
+      int t_p_index = PTX(fault_va);
+      uint32 *ptr_page_table;
+      int ret = get_page_table(faulted_env->env_page_directory, fault_va, &ptr_page_table);
+      if (ret != TABLE_IN_MEMORY) {
+        panic("something wrong in allocating page");
+      }
+      int PERM = ptr_page_table[t_p_index] & 0xFFF;
+      map_frame(faulted_env->env_page_directory, frame, fault_va, PERM);
+      int ret2 = pf_read_env_page(faulted_env, (void *)fault_va);
+      if (ret2 == E_PAGE_NOT_EXIST_IN_PF) {
+        bool is_s = (fault_va >= USTACKBOTTOM && fault_va < USTACKTOP);
+        bool is_h = (fault_va >= USER_HEAP_START && fault_va < USER_HEAP_MAX);
+
+        if (is_s || is_h) {
+          struct WorkingSetElement *n_element = env_page_ws_list_create_element(faulted_env, fault_va);
+          LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list), n_element);
+        } else {
+          cprintf("the address is not exist in page file");
+          env_exit();
+        }
+      }
+      struct WorkingSetElement *n_ele = env_page_ws_list_create_element(faulted_env, fault_va);
+      LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list), n_ele);
+      if (activeWSSize >= (faulted_env->page_WS_max_size - faulted_env->page_2nd_WS_size)) {
+        faulted_env->page_last_WS_element = LIST_FIRST(&(faulted_env->page_WS_active_list));
+      }
+      faulted_env->page_last_WS_element = LIST_NEXT((n_ele));
+      ///////////////////////////////////////////////////////////////////////
+      struct WorkingSetElement *f_ele = LIST_FIRST(&(faulted_env->page_WS_active_list));
+      int f_idx = PTX(f_ele->virtual_address);
+      uint32 *f_t;
+      int f_ret = get_page_table(faulted_env->env_page_directory, f_ele->virtual_address, &f_t);
+      if (f_ret != TABLE_IN_MEMORY) {
+        panic("something wrong in allocating page");
+      }
+      uint32 pte = f_t[f_idx];
+      if ((pte & PERM_MODIFIED) == 1) {
+        struct FrameInfo *frame = get_frame_info(faulted_env->env_page_directory, f_ele->virtual_address, &f_t);
+        pf_update_env_page(faulted_env, f_ele->virtual_address, frame);
+      }
+      LIST_REMOVE(&(faulted_env->page_WS_active_list), f_ele);
+
     } else if (isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX)) {
       // TODO: [PROJECT'26.IM#1] FAULT HANDLER II - [3] LRU Replacement
       // Your code is here
       // Comment the following line
-      panic("page_fault_handler().LRU REPLACEMENT is not implemented yet...!!");
+      // panic("page_fault_handler().LRU REPLACEMENT is not implemented yet...!!");
+      struct WorkingSetElement *ele = LIST_FIRST(&(faulted_env->page_WS_second_list));
+      uint32 count = 0;
+      int found = 0;
+      while (ele != NULL && count < secondWSSize) {
+        if (fault_va != ele->virtual_address) {
+          ele = LIST_NEXT((ele));
+        } else {
+          found = 1;
+          break;
+        }
+        count++;
+      }
+      struct WorkingSetElement *tail_ele = LIST_LAST(&(faulted_env->page_WS_active_list));
+      if (found) {
+        LIST_REMOVE(&(faulted_env->page_WS_active_list), tail_ele);
+        //////
+        LIST_REMOVE(&(faulted_env->page_WS_second_list), ele);
+        LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), ele);
+        //////
+        LIST_INSERT_HEAD(&(faulted_env->page_WS_second_list), tail_ele);
+        uint32 *pteT = getPTEfromVA(faulted_env->env_page_directory, tail_ele->virtual_address);
+        *pteT = *pteT & ~PERM_PRESENT;
+        tlb_invalidate(faulted_env->env_page_directory, (void *)ROUNDDOWN(tail_ele->virtual_address, PAGE_SIZE));
+        uint32 *pteH = getPTEfromVA(faulted_env->env_page_directory, ele->virtual_address);
+        *pteH = *pteH | PERM_PRESENT;
+        tlb_invalidate(faulted_env->env_page_directory, (void *)ROUNDDOWN(ele->virtual_address, PAGE_SIZE));
+      } else {
+        struct WorkingSetElement *tail2_ele = LIST_LAST(&(faulted_env->page_WS_second_list));
+        uint32 *t2_pte = getPTEfromVA(faulted_env->env_page_directory, tail2_ele->virtual_address);
+        struct FrameInfo *t2_frame = get_frame_info(faulted_env->env_page_directory, tail2_ele->virtual_address, NULL);
+        if ((*t2_pte & PERM_MODIFIED) != 0 && t2_frame != NULL) {
+          pf_update_env_page(faulted_env, tail2_ele->virtual_address, t2_frame);
+        }
+        unmap_frame(faulted_env->env_page_directory, tail2_ele->virtual_address);
+
+        struct FrameInfo *frame = NULL;
+        if (allocate_frame(&frame) != 0) {
+          panic("there is no free frames");
+        }
+        uint32 *pte = getPTEfromVA(faulted_env->env_page_directory, fault_va);
+        int perm = *pte & 0xFFF;
+        map_frame(faulted_env->env_page_directory, frame, fault_va, perm);
+
+        int ret2 = pf_read_env_page(faulted_env, (void *)fault_va);
+        if (ret2 == E_PAGE_NOT_EXIST_IN_PF) {
+          bool is_s = (fault_va >= USTACKBOTTOM && fault_va < USTACKTOP);
+          bool is_h = (fault_va >= USER_HEAP_START && fault_va < USER_HEAP_MAX);
+
+          if (is_s || is_h) {
+            struct WorkingSetElement *n_element = env_page_ws_list_create_element(faulted_env, fault_va);
+            LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), n_element);
+          } else {
+            unmap_frame(faulted_env->env_page_directory, fault_va);
+            cprintf("the address is not exist in page file");
+            env_exit();
+          }
+          memset((void *)ROUNDDOWN(fault_va, PAGE_SIZE), 0, PAGE_SIZE);
+        }
+        struct WorkingSetElement *n_ele = env_page_ws_list_create_element(faulted_env, fault_va);
+        LIST_REMOVE(&(faulted_env->page_WS_active_list), tail_ele);
+        LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), n_ele);
+        uint32 *pteH = getPTEfromVA(faulted_env->env_page_directory, n_ele->virtual_address);
+        *pteH = *pteH | PERM_PRESENT;
+        tlb_invalidate(faulted_env->env_page_directory, (void *)ROUNDDOWN(tail_ele->virtual_address, PAGE_SIZE));
+        // if (tail2_ele != NULL) {
+          LIST_REMOVE(&(faulted_env->page_WS_second_list), tail2_ele);
+          kfree(tail2_ele);
+          LIST_INSERT_HEAD(&(faulted_env->page_WS_second_list), tail_ele);
+          uint32 *pteT = getPTEfromVA(faulted_env->env_page_directory, tail_ele->virtual_address);
+          *pteT = *pteT & ~PERM_PRESENT;
+          tlb_invalidate(faulted_env->env_page_directory, (void *)ROUNDDOWN(tail_ele->virtual_address, PAGE_SIZE));
+        // } else {
+        //   kfree(tail_ele);
+        // }
+      }
     }
   }
 }
-
 
 void __page_fault_handler_with_buffering(struct Env *curenv, uint32 fault_va) {
   panic("this function is not required...!!");

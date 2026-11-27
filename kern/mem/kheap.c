@@ -423,7 +423,7 @@ void *krealloc(void *virtual_address, uint32 new_size) {
   // Comment the following line
   //	panic("krealloc() is not implemented yet...!!");
 
-  //  	struct AreaMetaData *ele;
+   	// struct AreaMetaData *ele;
   //  	LIST_FOREACH(ele, freeAreaList,AreaMetaData){
   //  	}
   //  struct AreaMetaData *el;
