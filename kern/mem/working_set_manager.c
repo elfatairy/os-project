@@ -85,13 +85,17 @@ inline void env_page_ws_invalidate(struct Env* e, uint32 virtual_address)
 		{
 			if(ROUNDDOWN(wse->virtual_address,PAGE_SIZE) == ROUNDDOWN(virtual_address,PAGE_SIZE))
 			{
+				struct WorkingSetElement *next_wse = LIST_NEXT(wse);
+				bool was_last_WS_element = (e->page_last_WS_element == wse);
 				unmap_frame(e->env_page_directory, wse->virtual_address);
 
-				if (e->page_last_WS_element == wse)
-				{
-					e->page_last_WS_element = LIST_NEXT(wse);
-				}
 				LIST_REMOVE(&(e->page_WS_active_list), wse);
+				if (was_last_WS_element)
+				{
+					e->page_last_WS_element = next_wse;
+					if (e->page_last_WS_element == NULL)
+						e->page_last_WS_element = LIST_FIRST(&(e->page_WS_active_list));
+				}
 
 				kfree(wse);
 
