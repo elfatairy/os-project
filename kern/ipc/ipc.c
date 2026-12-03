@@ -47,94 +47,91 @@ void free_mailbox_handle(struct Env* e, struct MailboxHandle* mailboxHandle)
 /**********************/
 /*Kernel IPC Functions*/
 /**********************/
-int ipc_create_env_mailbox(struct Env *e, uint32 mailboxSize)
+int ipc_create_env_mailbox(struct Env *eeee, uint32 mailboxsizemoaz)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [2] ipc_create_env_mailbox
 	//Your code is here
 
-	struct Mailbox *mb = kmalloc(sizeof(struct Mailbox));
-	if (mb == NULL)
+	struct Mailbox *mbmoaz = kmalloc(sizeof(struct Mailbox));
+	if (mbmoaz == NULL)
 	{
 		return E_NO_MEM;
 	}
+	else{
+	memset(mbmoaz, 0, sizeof(struct Mailbox));
+	init_kspinlock(&mbmoaz->lk, "my mail box lock");
+	init_channel(&mbmoaz->blockedSenders, "mailbox blocked senders");
+	init_channel(&mbmoaz->blockedReceivers, "mailbox blocked receivers");
 
-	//kmalloc memory is not guaranteed to be zeroed: clear everything first
-	memset(mb, 0, sizeof(struct Mailbox));
-
-	//Initialize the lock and the blocked queues before the mailbox becomes visible
-	init_kspinlock(&mb->lk, "my mail box lock");
-	init_channel(&mb->blockedSenders, "mailbox blocked senders");
-	init_channel(&mb->blockedReceivers, "mailbox blocked receivers");
-
-	acquire_kspinlock(&mb->lk);
+	acquire_kspinlock(&mbmoaz->lk);
 	{
-		mb->ownerID = e->env_id;
-		mb->msgsCnt = 0;
-		mb->msgsMaxCnt = mailboxSize;
-		mb->name[0] = '\0';
+		mbmoaz->ownerID = eeee->env_id;
+		mbmoaz->msgsCnt = 0;
+		mbmoaz->msgsMaxCnt = mailboxsizemoaz;
+		mbmoaz->name[0] = '\0';
 		for (int i = 0; i < MB_MAX_SENDERS; i++)
 		{
-			mb->senders[i] = 0;
+			mbmoaz->senders[i] = 0;
 		}
 		for (int i = 0; i < MB_MAX_RECEIVERS; i++)
 		{
-			mb->receivers[i] = 0;
+			mbmoaz->receivers[i] = 0;
 		}
-		LIST_INIT(&mb->messages);
+		LIST_INIT(&mbmoaz->messages);
 	}
-	release_kspinlock(&mb->lk);
+	release_kspinlock(&mbmoaz->lk);
 
-	e->myMailBox = mb;
-
+	eeee->myMailBox = mbmoaz;
+	}
 	//Comment the following line
     //	warn("Not Implemented Yet!");
 
 	//Note: this function already called in initialize_environment(...)
 	return 0;
 }
-int ipc_delete_env_mailbox(struct Env *e)
+int ipc_delete_env_mailbox(struct Env *eeee)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [3] ipc_delete_env_mailbox
 	//Your code is here
-	struct Mailbox *mb = e->myMailBox;
-	if (mb == NULL)
+	struct Mailbox *mbmoaz = eeee->myMailBox;
+	if (mbmoaz == NULL)
 	{
 		return 0;
 	}
 
-	acquire_kspinlock(&mb->lk);
+	acquire_kspinlock(&mbmoaz->lk);
 	{
 		//Free all pending messages
-		while (LIST_FIRST(&mb->messages) != NULL)
+		while (LIST_FIRST(&mbmoaz->messages) != NULL)
 		{
-			struct Message *m = LIST_FIRST(&mb->messages);
-			LIST_REMOVE(&mb->messages, m);
+			struct Message *m = LIST_FIRST(&mbmoaz->messages);
+			LIST_REMOVE(&mbmoaz->messages, m);
 			kfree(m);
 		}
-		mb->msgsCnt = 0;
+		mbmoaz->msgsCnt = 0;
 
 		//Wake up everyone blocked on this mailbox
-		wakeup_all(&mb->blockedSenders);
-		wakeup_all(&mb->blockedReceivers);
+		wakeup_all(&mbmoaz->blockedSenders);
+		wakeup_all(&mbmoaz->blockedReceivers);
 
 		//Reset the mailbox data
-		mb->ownerID = 0;
-		mb->msgsMaxCnt = 0;
-		mb->name[0] = '\0';
+		mbmoaz->ownerID = 0;
+		mbmoaz->msgsMaxCnt = 0;
+		mbmoaz->name[0] = '\0';
 		for (int i = 0; i < MB_MAX_SENDERS; i++)
 		{
-			mb->senders[i] = 0;
+			mbmoaz->senders[i] = 0;
 		}
 		for (int i = 0; i < MB_MAX_RECEIVERS; i++)
 		{
-			mb->receivers[i] = 0;
+			mbmoaz->receivers[i] = 0;
 		}
 	}
-	release_kspinlock(&mb->lk);
+	release_kspinlock(&mbmoaz->lk);
 
 	//Detach from the env first, then free the mailbox object
-	e->myMailBox = NULL;
-	kfree(mb);
+	eeee->myMailBox = NULL;
+	kfree(mbmoaz);
 
 	return 0;
 
@@ -201,22 +198,19 @@ int ipc_get_mailbox(uint32 mailboxHandle, struct Mailbox **mb, uint8 connectType
 /*************************/
 /*Kernel IPC System Calls*/
 /*************************/
-int sys_ipc_send(uint32 destMailboxHandle, struct Message *msg)
+int sys_ipc_send(uint32 desthandlemoaz, struct Message *msgmoaz)
 {
-	//TODO: [PROJECT'26.IM#4] IPC#1 - [5] sys_ipc_send
+	//TODO: [PROJECT'26.IM#4] IPC#1 - [5] sys_ipc_semsgmoaznd
 	//Your code is here
-	if (msg == NULL)
+	if (msgmoaz == NULL)
 	{
 		return E_MB_OPER_FAILED;
 	}
-
-	//1. Get the destination mailbox
 	struct Mailbox *mb = NULL;
-	if (destMailboxHandle == 0)
+	if (desthandlemoaz == 0)
 	{
-		//Handle 0 = local mailbox of the destination env (sender is not registered in it)
 		struct Env *destEnv = NULL;
-		if (envid2env(msg->receiverID, &destEnv, 0) < 0 || destEnv == NULL)
+		if (envid2env(msgmoaz->receiverID, &destEnv, 0) < 0 || destEnv == NULL)
 		{
 			return E_MB_NOT_EXIST;
 		}
@@ -224,8 +218,7 @@ int sys_ipc_send(uint32 destMailboxHandle, struct Message *msg)
 	}
 	else
 	{
-		//Non-zero handle: ipc_get_mailbox validates the handle and the registration
-		int ret = ipc_get_mailbox(destMailboxHandle, &mb, MB_SENDER);
+		int ret = ipc_get_mailbox(desthandlemoaz, &mb, MB_SENDER);
 		if (ret < 0)
 		{
 			return ret;
@@ -235,65 +228,58 @@ int sys_ipc_send(uint32 destMailboxHandle, struct Message *msg)
 	{
 		return E_MB_NOT_EXIST;
 	}
-
-	//2. Create the kernel copy of the message (before taking the lock)
-	struct Message *newMsg = kmalloc(sizeof(struct Message));
-	if (newMsg == NULL)
+	struct Message *newmsg = kmalloc(sizeof(struct Message));
+	if (newmsg == NULL)
 	{
 		return E_NO_MEM;
 	}
-	memset(newMsg, 0, sizeof(struct Message));
-	newMsg->senderID = msg->senderID;
-	newMsg->receiverID = msg->receiverID;
-	newMsg->type = msg->type;
-	if (msg->type == MSG_NULL)
+	memset(newmsg, 0, sizeof(struct Message));
+	newmsg->senderID = msgmoaz->senderID;
+	newmsg->receiverID = msgmoaz->receiverID;
+	newmsg->type = msgmoaz->type;
+	if (msgmoaz->type == MSG_NULL)
 	{
-		newMsg->length = 0;
+		newmsg->length = 0;
 	}
 	else
 	{
-		if (msg->length > MSG_MAX_SIZE)
+		if (msgmoaz->length > MSG_MAX_SIZE)
 		{
-			kfree(newMsg);
+			kfree(newmsg);
 			return E_MB_INV_MSG;
 		}
-		newMsg->length = msg->length;
-		for (int i = 0; i < msg->length; i++)
+		newmsg->length = msgmoaz->length;
+		for (int i = 0; i < msgmoaz->length; i++)
 		{
-			newMsg->data[i] = msg->data[i];
+			newmsg->data[i] = msgmoaz->data[i];
 		}
 	}
-
-	//3. Wait until there is room, then enqueue (all under the mailbox lock)
 	acquire_kspinlock(&mb->lk);
 	while (mb->msgsCnt >= mb->msgsMaxCnt)
 	{
 		sleep(&mb->blockedSenders, &mb->lk);
 	}
-	LIST_INSERT_TAIL(&mb->messages, newMsg);
+	LIST_INSERT_TAIL(&mb->messages, newmsg);
 	mb->msgsCnt++;
-
-	//4. Wake up one blocked receiver (if any)
 	wakeup_one(&mb->blockedReceivers);
 	release_kspinlock(&mb->lk);
-
 	//Comment the following line
    //	panic("sys_ipc_send() is not implemented yet...!!");
 	return 0;
 
 }
-int sys_ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
+int sys_ipc_receive(uint32 srchandlemoaz, struct Message *msgmoaz)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [7] sys_ipc_receive
 	//Your code is here
-	if (msg == NULL)
+	if (msgmoaz == NULL)
 	{
 		return E_MB_OPER_FAILED;
 	}
 
 	//1. Get the source mailbox
 	struct Mailbox *mb = NULL;
-	if (srcMailboxHandle == 0)
+	if (srchandlemoaz == 0)
 	{
 		//Handle 0 = local mailbox of the current env (owner is not in receivers[])
 		mb = get_cpu_proc()->myMailBox;
@@ -301,7 +287,7 @@ int sys_ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
 	else
 	{
 		//Non-zero handle: ipc_get_mailbox validates the handle and the registration
-		int ret = ipc_get_mailbox(srcMailboxHandle, &mb, MB_RECEIVER);
+		int ret = ipc_get_mailbox(srchandlemoaz, &mb, MB_RECEIVER);
 		if (ret < 0)
 		{
 			return ret;
@@ -335,19 +321,19 @@ int sys_ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
 	release_kspinlock(&mb->lk);
 
 	//4. Copy the message to the caller, then free the kernel copy
-	msg->senderID = m->senderID;
-	msg->receiverID = m->receiverID;
-	msg->type = m->type;
+	msgmoaz->senderID = m->senderID;
+	msgmoaz->receiverID = m->receiverID;
+	msgmoaz->type = m->type;
 	if (m->type == MSG_NULL)
 	{
-		msg->length = 0;
+		msgmoaz->length = 0;
 	}
 	else
 	{
-		msg->length = m->length;
-		for (int i = 0; i < msg->length; i++)
+		msgmoaz->length = m->length;
+		for (int i = 0; i < msgmoaz ->length; i++)
 		{
-			msg->data[i] = m->data[i];
+			msgmoaz->data[i] = m->data[i];
 		}
 	}
 	kfree(m);
