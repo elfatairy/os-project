@@ -9,6 +9,7 @@
 #include <kern/cpu/cpu.h>
 #include <kern/mem/memory_manager.h>
 #include <kern/proc/user_environment.h>
+#include <inc/string.h>
 
 /************************************************************************************/
 //==================================================================================//
@@ -250,7 +251,7 @@ void *kmalloc(unsigned int size) {
   // kpanic_into_prompt("kmalloc() is not implemented yet...!!\n");
   acquire_kspinlock(&lk);
 
-  if (size <= DYN_ALLOC_MAX_BLOCK_SIZE) {
+  if (size <= DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE) {
     void *va = alloc_block(size);
     release_kspinlock(&lk);
     return va;
@@ -402,6 +403,64 @@ unsigned int kheap_virtual_address(unsigned int physical_address) {
 //=================================================================================//
 //============================== BONUS FUNCTION
 //===================================//
+//Helper Functions//
+static int get_krealloc_info(void *va, uint32 *capacity, int *is_block)
+{
+    uint32 address = (uint32)va;
+
+    if (address < KERNEL_HEAP_START || address >= KERNEL_HEAP_MAX)
+        return 0;
+
+    uint32 *ptr_page_table = NULL;
+
+    if (get_page_table(ptr_page_directory, address, &ptr_page_table) != TABLE_IN_MEMORY)
+        return 0;
+
+    if (ptr_page_table == NULL)
+        return 0;
+
+    uint32 pte = ptr_page_table[PTX(address)];
+
+    if (!(pte & PERM_PRESENT))
+        return 0;
+
+    // Case 1: realloc by "BLOCK ALLOCATOR"
+
+    if (is_buddy_space_page(pte))
+    {
+        struct BlockMetaData *meta = (struct BlockMetaData *)(address - META_DATA_SIZE);
+        if (meta->level < BUDDY_LOWER_LEVEL ||meta->level > BUDDY_UPPER_LEVEL || meta->is_free)
+            return 0;
+
+        uint32 block_start = address - META_DATA_SIZE;
+        uint32 block_size = BLOCK_SIZE(meta->level);
+
+        if ((block_start & (block_size - 1)) != 0)
+            return 0;
+
+        *capacity = block_size - META_DATA_SIZE;
+        *is_block = 1;
+
+        return 1;
+    }
+
+    // Case 2: realloc by "PAGE ALLOCATOR"
+
+    if (address % PAGE_SIZE != 0)
+        return 0;
+
+    uint16 allocated_pages = get_area_size(address);
+
+    if (allocated_pages == 0)
+        return 0;
+
+    *capacity = (uint32)allocated_pages * PAGE_SIZE;
+    *is_block = 0;
+
+    return 1;
+}
+
+
 //=================================================================================//
 // krealloc():
 
@@ -414,7 +473,9 @@ unsigned int kheap_virtual_address(unsigned int physical_address) {
 
 //	A call with virtual_address = null is equivalent to kmalloc().
 //	A call with new_size = zero is equivalent to kfree().
+
 void *krealloc(void *virtual_address, uint32 new_size) {
+
   // TODO: [PROJECT'26.BONUS#1] KERNEL REALLOC - krealloc
   // Your code is here
   // Comment the following line
@@ -423,10 +484,64 @@ void *krealloc(void *virtual_address, uint32 new_size) {
    	// struct AreaMetaData *ele;
   //  	LIST_FOREACH(ele, freeAreaList,AreaMetaData){
   //  	}
+
   //  struct AreaMetaData *el;
   //  LIST_FOREACH(el, allocatedAreaList, AreaMetaData) {
 
   //  first check if virtual_address is within the kernal heap limits
+
+
+    // CASE 1: NULL ADDRESS
+    if (virtual_address == NULL) return kmalloc(new_size);
+
+    // CASE 2: ZERO SIZE
+    if (new_size == 0)
+    {
+        kfree(virtual_address);
+        return NULL;
+    }
+
+    // CASE 3: IDENTIFY OLD ALLOCATION
+    uint32 old_capacity = 0;
+    int old_is_block = 0;
+
+    if (!get_krealloc_info(virtual_address,
+                           &old_capacity,
+                           &old_is_block))
+    {
+        return NULL;
+    }
+
+    // CASE 4: IDENTIFY NEW ALLOCATION TYPE
+    int new_is_block =
+        (new_size <= DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE);
+
+    // CASE 5: CHECK IF RESIZING IS NECESSARY
+    if (old_is_block == new_is_block &&
+        new_size <= old_capacity)
+    {
+        return virtual_address;
+    }
+
+    // CASE 6: ALLOCATE NEW SPACE
+    void *new_address = kmalloc(new_size);
+    if (new_address == NULL)
+        return NULL;
+
+    // CASE 7: COPY OLD DATA
+    uint32 copy_size = (old_capacity < new_size)
+                           ? old_capacity
+                           : new_size;
+
+    memcpy(new_address, virtual_address, copy_size);
+
+    // CASE 8: FREE OLD ALLOCATION
+    kfree(virtual_address);
+
+    // CASE 9: RETURN NEW ADDRESS
+    return new_address;
+
+/*
   acquire_kspinlock(&lk);
   if ((uint32)virtual_address >= KERNEL_HEAP_MAX ||
       (uint32)virtual_address < KERNEL_HEAP_START) {
@@ -552,4 +667,5 @@ void *krealloc(void *virtual_address, uint32 new_size) {
 
   release_kspinlock(&lk);
   return NULL;
+  */
 }

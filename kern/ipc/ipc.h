@@ -13,6 +13,11 @@
 #include <kern/conc/channel.h>
 #include <kern/conc/kspinlock.h>
 
+#include<inc/error.h>
+#include<inc/queue.h>
+
+#include<kern/proc/user_environment.h>
+#include<kern/mem/kheap.h>
 /******************************************************************************/
 //TODO: [PROJECT'26.IM#4] IPC#1 - [0] GIVEN DATA
 //TODO: [PROJECT'26.IM#5] IPC#2 - [0] GIVEN DATA

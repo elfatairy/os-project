@@ -11,20 +11,29 @@
 /********************/
 /*User IPC Functions*/
 /********************/
-int ipc_create_data_message(uint8 *data, uint16 length, struct Message* msg)
+int ipc_create_data_message(uint8 *mozadata, uint16 mozalength, struct Message* mozamsg)
 {
-	if (msg == NULL || data == NULL || length > MSG_MAX_SIZE)
+	//TODO: [PROJECT'26.IM#4] IPC#1 - [1] ipc_create_data_message
+	//Your code is here
+
+	if(mozalength==0 || mozalength>MSG_MAX_SIZE){
 		return E_MB_INV_MSG;
+	}
+	else{
+	      mozamsg->type =MSG_DATA;
+	      mozamsg->length=mozalength;
+	      for(int i=0; i<mozalength; i++){
 
-	memset(msg, 0, sizeof(struct Message));
-	msg->senderID = (uint32)myEnv->env_id;
-	msg->receiverID = (uint32)myEnv->env_id;
-	msg->type = MSG_DATA;
-	msg->length = length;
-	memcpy(msg->data, data, length);
-
+	    	  mozamsg->data[i] = mozadata[i];
+	      }
+	}
 	return 0;
-}
+	//Comment the following line
+    //	panic("ipc_create_data_message() is not implemented yet...!!");
+	//Note: msg is a return param (passed by reference)
+
+	}
+
 int ipc_send(uint32 destMailboxHandle, struct Message *msg)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [4] ipc_send
