@@ -5,9 +5,6 @@
  *      Author: HP
  */
 #include <kern/ipc/ipc.h>
-#include<inc/error.h>
-#include<inc/queue.h>
-#include<kern/conc/channel.c>
 
 
 
@@ -73,8 +70,8 @@ int ipc_create_env_mailbox(struct Env *mozaa, uint32 mailboxsizememzuz)
 					mozz->receivers[i]=0;
 	    }
 		mozz->messages.lh_first=NULL;
-		init_channel(mozz->blockedSenders);
-		init_channel(mozz->blockedReceivers);
+		init_channel(&mozz->blockedSenders,"shared mail");
+		init_channel(&mozz->blockedReceivers,"shared mail");
 		release_kspinlock(&mozz->lk);
 	}
 
@@ -95,16 +92,16 @@ int ipc_delete_env_mailbox(struct Env *mozz)
 	else{
 		acquire_kspinlock(&memz->lk);
 		while(memz->messages.lh_first!=NULL){
-			struct Message *mnmn=&memz->messages.lh_first;
+			struct Message *mnmn=memz->messages.lh_first;
 			LIST_REMOVE(&memz->messages , mnmn);
 			kfree(mnmn);
 		}
-			if(memz->blockedSenders != NULL){
-				wakeup_all(&memz->blockedSenders , &memz->lk)
+			if(&memz->blockedSenders != NULL){
+				wakeup_all(&memz->blockedSenders);
 			}
-			if(memz->blockedReceivers != NULL){
-							wakeup_all(&memz->blockedReceivers , &memz->lk)
-						}
+			if(&memz->blockedReceivers != NULL){
+			   wakeup_all(&memz->blockedReceivers);
+				}
 			memz->ownerID=0;
 			memz->msgsCnt=0;
 			memz->msgsMaxCnt=0;
@@ -150,17 +147,18 @@ int sys_ipc_send(uint32 moazhandle, struct Message *moaz)
 	struct Mailbox *mememe=NULL;
 	if(moazhandle==0){
 		struct Env *destmeme=NULL;
-		envid2env(moaz->receiverID ,&destmeme);
+		envid2env(moaz->receiverID ,&destmeme,0);
 		mememe=destmeme->myMailBox;
 	}
 	else{
-		ipc_get_mailbox (moazhandle,&mememe);
+
+		ipc_get_mailbox (moazhandle,&mememe,MB_SENDER);
 	}
 	acquire_kspinlock(&mememe->lk);
 	while(mememe->msgsCnt == mememe->msgsMaxCnt){
 		sleep(&mememe->blockedSenders,&mememe->lk);
 	}
-	release_kspinlock(mememe->lk);
+	release_kspinlock(&mememe->lk);
 	struct Message *newwmsgghehe =kmalloc(sizeof(struct Message));
 	if(newwmsgghehe==NULL){
 		release_kspinlock(&mememe->lk);
@@ -210,7 +208,8 @@ int sys_ipc_receive(uint32 srcmoazhandle, struct Message *moaz)
 			mememe=myEnv->myMailBox;
 		}
 		else{
-			ipc_get_mailbox (srcmoazhandle,&mememe);
+
+			ipc_get_mailbox (srcmoazhandle,&mememe,MB_RECEIVER);
 		}
 		if (mememe == NULL){
 		    return E_MB_NOT_EXIST;
@@ -239,10 +238,10 @@ int sys_ipc_receive(uint32 srcmoazhandle, struct Message *moaz)
 		LIST_REMOVE(&mememe->messages, newwmsgghehe);
 		mememe->msgsCnt--;
 		if (mememe->msgsCnt == 0){
-				wakeup_all(&mememe->blockedSenders, &mememe->lk);
+				wakeup_all(&mememe->blockedSenders);
 		}
 		else{
-			wakeup_one(&mememe->blockedSenders, &mememe->lk);
+			wakeup_one(&mememe->blockedSenders);
 		}
 		moaz->senderID=newwmsgghehe->senderID;
 		moaz->receiverID=newwmsgghehe->receiverID;
