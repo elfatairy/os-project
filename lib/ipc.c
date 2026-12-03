@@ -59,11 +59,31 @@ int ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
 int ipc_broadcast(uint32 destMailboxHandle, struct Message *msg)
 {
 	//TODO: [PROJECT'26.IM#5] IPC#2 - [6] ipc_broadcast
-	//Your code is here
-	//Comment the following line
-	panic("ipc_broadcast() is not implemented yet...!!");
 
-}
+
+		int ret;
+
+
+
+	        //step1: validating the message by checking the length, senderID, receiverID
+		if (msg->length > MSG_MAX_SIZE || msg->senderID != (uint32)myEnv->env_id || msg->receiverID != UINT_MAX)
+		   return E_MB_OPER_FAILED;
+
+
+
+
+	        //step2: calling sys_ipc_broadcast() and panic if it returns error
+		ret = sys_ipc_broadcast(destMailboxHandle, msg);
+		if (ret < 0)
+		   panic("ipc_broadcast failed: %d", ret);
+
+
+
+		return ret;
+	}
+	//panic("ipc_broadcast() is not implemented yet...!!");
+
+
 
 /******************************************************************************/
 //TODO: [PROJECT'26.IM#5] IPC#2 - [0] GIVEN FUNCTIONS
