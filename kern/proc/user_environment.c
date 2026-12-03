@@ -480,7 +480,7 @@ void env_free(struct Env *e)
 	{
 		//Your code is here
 		//Comment the following line
-		panic("env_free() is not implemented yet...!!");
+//		panic("env_free() is not implemented yet...!!");
 	}
 
 	// [*] remove the array of prepaged VAs

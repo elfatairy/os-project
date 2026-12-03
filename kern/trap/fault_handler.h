@@ -37,6 +37,7 @@ extern uint8 bypassInstrLength ;
 /******************************/
 /*	FUNCTIONS				  */
 /******************************/
+uint32 *getPTEfromVA(uint32 *dir, uint32 va);
 //===============================
 // REPLACEMENT STRATEGIES
 //===============================

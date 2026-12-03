@@ -332,8 +332,8 @@ void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
       if (ret != TABLE_IN_MEMORY) {
         panic("something wrong in allocating page");
       }
-      int PERM = (ptr_page_table[t_p_index] & 0xFFF) | PERM_USER | PERM_WRITEABLE;
-      map_frame(faulted_env->env_page_directory, frame, fault_va, PERM);
+      int perm = (ptr_page_table[t_p_index] & 0xFFF) | PERM_USER | PERM_WRITEABLE;
+      map_frame(faulted_env->env_page_directory, frame, fault_va, perm);
       int ret2 = pf_read_env_page(faulted_env, (void *)fault_va);
       if (ret2 == E_PAGE_NOT_EXIST_IN_PF) {
         bool is_s = (fault_va >= USTACKBOTTOM && fault_va < USTACKTOP);
@@ -347,8 +347,7 @@ void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
             LIST_INSERT_BEFORE(&(faulted_env->page_WS_active_list), faulted_env->page_last_WS_element, n_element);
           }
 
-          if (LIST_SIZE(&(faulted_env->page_WS_active_list)) == faulted_env->page_WS_max_size &&
-              faulted_env->page_last_WS_element == NULL) {
+          if ((activeWSSize == faulted_env->page_WS_max_size) && (faulted_env->page_last_WS_element == NULL)) {
             faulted_env->page_last_WS_element = LIST_FIRST(&(faulted_env->page_WS_active_list));
           }
         } else {
@@ -364,8 +363,7 @@ void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
           LIST_INSERT_BEFORE(&(faulted_env->page_WS_active_list), faulted_env->page_last_WS_element, n_element);
         }
 
-        if (LIST_SIZE(&(faulted_env->page_WS_active_list)) == faulted_env->page_WS_max_size &&
-            faulted_env->page_last_WS_element == NULL) {
+        if ((activeWSSize == faulted_env->page_WS_max_size) && (faulted_env->page_last_WS_element == NULL)) {
           faulted_env->page_last_WS_element = LIST_FIRST(&(faulted_env->page_WS_active_list));
         }
       }
@@ -392,9 +390,9 @@ void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
       struct WorkingSetElement *ele = LIST_FIRST(&(faulted_env->page_WS_second_list));
       uint32 count = 0;
       int found = 0;
-      secondWSSize = LIST_SIZE(&(faulted_env->page_WS_second_list));
+      secondWSSize = LIST_SIZE(&(faulted_env->page_WS_second_list)); //* try removing that line and test */
       while (ele != NULL && count < secondWSSize) {
-        if (ROUNDDOWN(fault_va, PAGE_SIZE) != ROUNDDOWN(ele->virtual_address, PAGE_SIZE)) {
+        if (ROUNDDOWN(fault_va, PAGE_SIZE) != ROUNDDOWN(ele->virtual_address, PAGE_SIZE)) { //* try removing that line and test */
           ele = LIST_NEXT((ele));
         } else {
           found = 1;
@@ -421,7 +419,7 @@ void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
           bool is_h = (fault_va >= USER_HEAP_START && fault_va < USER_HEAP_MAX);
 
           if (is_s || is_h) {
-            memset((void *)ROUNDDOWN(fault_va, PAGE_SIZE), 0, PAGE_SIZE);
+            memset((void *)ROUNDDOWN(fault_va, PAGE_SIZE), 0, PAGE_SIZE); //* know what fun do */
           } else {
             unmap_frame(faulted_env->env_page_directory, fault_va);
             cprintf("the address is not exist in page file");
@@ -464,13 +462,8 @@ void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
       if (ret1 != 0) {
         panic("there is no free frames");
       }
-      int t_p_index = PTX(fault_va);
-      uint32 *ptr_page_table;
-      int ret = get_page_table(faulted_env->env_page_directory, fault_va, &ptr_page_table);
-      if (ret != TABLE_IN_MEMORY) {
-        panic("something wrong in allocating page");
-      }
-      int PERM = (ptr_page_table[t_p_index] & 0xFFF) | PERM_USER | PERM_WRITEABLE;
+      uint32 *pte_f = getPTEfromVA(faulted_env->env_page_directory, fault_va);
+      int PERM = (*pte_f & 0xFFF) | PERM_USER | PERM_WRITEABLE;
       map_frame(faulted_env->env_page_directory, frame, fault_va, PERM);
       int ret2 = pf_read_env_page(faulted_env, (void *)fault_va);
       if (ret2 == E_PAGE_NOT_EXIST_IN_PF) {
@@ -536,7 +529,8 @@ void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
           panic("there is no free frames");
         }
         uint32 *pte = getPTEfromVA(faulted_env->env_page_directory, fault_va);
-        int perm = (*pte & 0xFFF) | PERM_USER | PERM_WRITEABLE;;
+        int perm = (*pte & 0xFFF) | PERM_USER | PERM_WRITEABLE;
+
         map_frame(faulted_env->env_page_directory, frame, fault_va, perm);
 
         int ret2 = pf_read_env_page(faulted_env, (void *)fault_va);
@@ -560,7 +554,7 @@ void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
         tlb_invalidate(faulted_env->env_page_directory, (void *)ROUNDDOWN(tail_ele->virtual_address, PAGE_SIZE));
         // if (tail2_ele != NULL) {
         LIST_REMOVE(&(faulted_env->page_WS_second_list), tail2_ele);
-        kfree(tail2_ele);
+        kfree(tail2_ele);  //* ask angie and omar "what is the difference between kfree() and unmap() " */
         LIST_INSERT_HEAD(&(faulted_env->page_WS_second_list), tail_ele);
         uint32 *pteT = getPTEfromVA(faulted_env->env_page_directory, tail_ele->virtual_address);
         *pteT = *pteT & ~PERM_PRESENT;
