@@ -10,7 +10,6 @@
 
 #include <inc/types.h>
 #include <inc/queue.h>
-#include<inc/lib.h>
 /******************************************************************************/
 //TODO: [PROJECT'26.IM#4] IPC#1 - [0] GIVEN DATA
 //TODO: [PROJECT'26.IM#5] IPC#2 - [0] GIVEN DATA

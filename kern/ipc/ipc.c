@@ -5,6 +5,7 @@
  *      Author: HP
  */
 #include <kern/ipc/ipc.h>
+#include <kern/cpu/cpu.h>
 
 
 
@@ -205,7 +206,7 @@ int sys_ipc_receive(uint32 srcmoazhandle, struct Message *moaz)
 
 	struct Mailbox *mememe=NULL;
 		if(srcmoazhandle==0){
-			mememe=myEnv->myMailBox;
+			mememe=get_cpu_proc()->myMailBox;
 		}
 		else{
 
@@ -219,7 +220,7 @@ int sys_ipc_receive(uint32 srcmoazhandle, struct Message *moaz)
 		bool found = 0;
 		for (int i = 0; i < MB_MAX_RECEIVERS; i++)
 				{
-					 if (mememe->receivers[i] == myEnv->env_id)
+					 if (mememe->receivers[i] == get_cpu_proc()->env_id)
 						  {
 							   found = 1;
 						      break;

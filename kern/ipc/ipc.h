@@ -16,6 +16,7 @@
 #include<inc/error.h>
 #include<inc/queue.h>
 
+#include<kern/proc/user_environment.h>
 #include<kern/mem/kheap.h>
 /******************************************************************************/
 //TODO: [PROJECT'26.IM#4] IPC#1 - [0] GIVEN DATA
