@@ -41,6 +41,8 @@ int command_cls(int number_of_arguments, char **arguments);
 //Lab2.Hands.On
 //=============
 //TODO: Lab2.Hands.On: declare the command function here
+int command_kernel_version(int number_of_arguments, char **argumets);
+int command_add_2_argument(int number_of_arguments, char **argumets);
 
 
 //LAB3.Examples

@@ -7,6 +7,7 @@
 #include <kern/ipc/ipc.h>
 
 
+
 //==================================================================================//
 //============================== GIVEN FUNCTIONS ===================================//
 //==================================================================================//
@@ -45,23 +46,85 @@ void free_mailbox_handle(struct Env* e, struct MailboxHandle* mailboxHandle)
 /**********************/
 /*Kernel IPC Functions*/
 /**********************/
-int ipc_create_env_mailbox(struct Env *e, uint32 mailboxSize)
+int ipc_create_env_mailbox(struct Env *mozaa, uint32 mailboxsizememzuz)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [2] ipc_create_env_mailbox
 	//Your code is here
+
+	struct Mailbox *mozz=kmalloc(sizeof(struct Mailbox));
+	if(mozz==NULL){
+		return E_NO_MEM;
+	}
+	else{
+		mozaa->myMailBox=mozz;
+		init_kspinlock(&mozz->lk , "my mail box lock zzuzzzzzz");
+		acquire_kspinlock(&mozz->lk);
+		mozz->ownerID=mozaa->env_id;
+		mozz->msgsCnt=0;
+		mozz->msgsMaxCnt=mailboxsizememzuz;
+		mozz->name[0]='\0';
+		for(int i=0; i<MB_MAX_SENDERS;i++){
+			mozz->senders[i]=0;
+		}
+		for(int i=0; i<MB_MAX_RECEIVERS;i++){
+					mozz->receivers[i]=0;
+	    }
+		mozz->messages.lh_first=NULL;
+		init_channel(&mozz->blockedSenders,"shared mail");
+		init_channel(&mozz->blockedReceivers,"shared mail");
+		release_kspinlock(&mozz->lk);
+	}
+
 	//Comment the following line
-	warn("Not Implemented Yet!");
+    //	warn("Not Implemented Yet!");
 
 	//Note: this function already called in initialize_environment(...)
 	return 0;
 }
-int ipc_delete_env_mailbox(struct Env *e)
+int ipc_delete_env_mailbox(struct Env *mozz)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [3] ipc_delete_env_mailbox
 	//Your code is here
+	struct Mailbox *memz=mozz->myMailBox;
+	if(memz==NULL){
+		return 0;
+	}
+	else{
+		acquire_kspinlock(&memz->lk);
+		while(memz->messages.lh_first!=NULL){
+			struct Message *mnmn=memz->messages.lh_first;
+			LIST_REMOVE(&memz->messages , mnmn);
+			kfree(mnmn);
+		}
+			if(&memz->blockedSenders != NULL){
+				wakeup_all(&memz->blockedSenders);
+			}
+			if(&memz->blockedReceivers != NULL){
+			   wakeup_all(&memz->blockedReceivers);
+				}
+			memz->ownerID=0;
+			memz->msgsCnt=0;
+			memz->msgsMaxCnt=0;
+			memz->name[0]='\0';
+			for(int i=0; i<MB_MAX_SENDERS;i++){
+						memz->senders[i]=0;
+					}
+		    for(int i=0; i<MB_MAX_RECEIVERS;i++){
+								memz->receivers[i]=0;
+				    }
+		    memz->messages.lh_first=NULL;
+		    release_kspinlock(&memz->lk);
+		    		kfree(memz);
+		    		mozz->myMailBox=NULL;
+
+	}
+		return 0;
+	}
+
+
 	//Comment the following line
-	panic("ipc_delete_env_mailbox() is not implemented yet...!!");
-}
+   //	panic("ipc_delete_env_mailbox() is not implemented yet...!!");
+
 int ipc_get_mailbox(uint32 mailboxHandle, struct Mailbox **mb, uint8 connectType)
 {
 	//TODO: [PROJECT'26.IM#5] IPC#2 - [5] ipc_get_mailbox
@@ -77,21 +140,127 @@ int ipc_get_mailbox(uint32 mailboxHandle, struct Mailbox **mb, uint8 connectType
 /*************************/
 /*Kernel IPC System Calls*/
 /*************************/
-int sys_ipc_send(uint32 destMailboxHandle, struct Message *msg)
+int sys_ipc_send(uint32 moazhandle, struct Message *moaz)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [5] sys_ipc_send
 	//Your code is here
+	struct Mailbox *mememe=NULL;
+	if(moazhandle==0){
+		struct Env *destmeme=NULL;
+		envid2env(moaz->receiverID ,&destmeme,0);
+		mememe=destmeme->myMailBox;
+	}
+	else{
+
+		ipc_get_mailbox (moazhandle,&mememe,MB_SENDER);
+	}
+	acquire_kspinlock(&mememe->lk);
+	while(mememe->msgsCnt == mememe->msgsMaxCnt){
+		sleep(&mememe->blockedSenders,&mememe->lk);
+	}
+	release_kspinlock(&mememe->lk);
+	struct Message *newwmsgghehe =kmalloc(sizeof(struct Message));
+	if(newwmsgghehe==NULL){
+		release_kspinlock(&mememe->lk);
+		return E_MB_INV_MSG;
+	}
+	newwmsgghehe->senderID=moaz->senderID;
+	newwmsgghehe->receiverID=moaz->receiverID;
+	newwmsgghehe->type=moaz->type;
+	if(moaz->type==MSG_NULL){
+		newwmsgghehe->length=0;
+	}
+	else{
+		newwmsgghehe->length=moaz->length;
+		for(int i=0; i<moaz->length;i++){
+			newwmsgghehe->data[i]=moaz->data[i];
+		}
+		acquire_kspinlock(&mememe->lk);
+		bool found = 0;
+		for (int i = 0; i < MB_MAX_SENDERS; i++)
+		{
+		    if (mememe->senders[i] == moaz->senderID)
+		    {
+		        found = 1;
+		        break;
+		    }
+		}
+		if (!found)
+		{
+		    release_kspinlock(&mememe->lk);
+		    return E_MB_INV_REQUEST;
+		}
+	}
+
 	//Comment the following line
-	panic("sys_ipc_send() is not implemented yet...!!");
+   //	panic("sys_ipc_send() is not implemented yet...!!");
+	return 0;
 
 }
-int sys_ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
+int sys_ipc_receive(uint32 srcmoazhandle, struct Message *moaz)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [7] sys_ipc_receive
 	//Your code is here
-	//Comment the following line
-	panic("sys_ipc_receive() is not implemented yet...!!");
 
+
+	struct Mailbox *mememe=NULL;
+		if(srcmoazhandle==0){
+			mememe=myEnv->myMailBox;
+		}
+		else{
+
+			ipc_get_mailbox (srcmoazhandle,&mememe,MB_RECEIVER);
+		}
+		if (mememe == NULL){
+		    return E_MB_NOT_EXIST;
+
+		}
+		acquire_kspinlock(&mememe->lk);
+		bool found = 0;
+		for (int i = 0; i < MB_MAX_RECEIVERS; i++)
+				{
+					 if (mememe->receivers[i] == myEnv->env_id)
+						  {
+							   found = 1;
+						      break;
+						  }
+						}
+					  if (!found)
+							{
+							    release_kspinlock(&mememe->lk);
+							    return E_MB_INV_REQUEST;
+							}
+		while(mememe->msgsCnt == 0){
+			sleep(&mememe->blockedReceivers,&mememe->lk);
+		}
+
+		struct Message *newwmsgghehe =mememe->messages.lh_first;
+		LIST_REMOVE(&mememe->messages, newwmsgghehe);
+		mememe->msgsCnt--;
+		if (mememe->msgsCnt == 0){
+				wakeup_all(&mememe->blockedSenders);
+		}
+		else{
+			wakeup_one(&mememe->blockedSenders);
+		}
+		moaz->senderID=newwmsgghehe->senderID;
+		moaz->receiverID=newwmsgghehe->receiverID;
+		moaz->type=newwmsgghehe->type;
+		if(moaz->type==MSG_NULL){
+			moaz->length=0;
+		}
+		else{
+			moaz->length=newwmsgghehe->length;
+			for(int i=0; i<moaz->length;i++){
+				moaz->data[i]=newwmsgghehe->data[i];
+			}
+
+		}
+	//Comment the following line
+   //	panic("sys_ipc_receive() is not implemented yet...!!");
+		kfree(newwmsgghehe);
+		release_kspinlock(&mememe->lk);
+   return 0;
 }
 int sys_ipc_create_mailbox(char *mailboxName)
 {

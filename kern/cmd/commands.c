@@ -69,6 +69,8 @@ struct Command commands[] =
 		{"modbuff", "enable modified buffer", command_enable_modified_buffer, 0},
 		{"modbufflength?", "get modified buffer length", command_get_modified_buffer_length, 0},
 		{"cls", "clear screen", command_cls, 0},
+		{"ver","print kernel version", command_kernel_version,0},
+
 
 		//*****************************//
 		/* COMMANDS WITH ONE ARGUMENT */
@@ -99,7 +101,7 @@ struct Command commands[] =
 		{ "schedBSD", "switch the scheduler to BSD with given # queues & quantum", command_sch_BSD, 2},
 		{ "setPri", "set the priority of the given environment (by its ID)", command_set_priority, 2},
 		{"nclock", "set replacement algorithm to Nth chance CLOCK (type=1: NORMAL Ver. type=2: MODIFIED Ver.", command_set_page_rep_nthCLOCK, 2},
-
+        {"add","Displays on screen the value (Argument 1 + Argument 2)",command_add_2_argument,2},
 		//********************************//
 		/* COMMANDS WITH THREE ARGUMENTS */
 		//********************************//
@@ -162,6 +164,24 @@ int command_kernel_info(int number_of_arguments, char **arguments )
 //*****************************************************************************************//
 //************************************ LAB COMMANDS ***************************************//
 //*****************************************************************************************//
+
+
+
+int command_kernel_version(int number_of_arguments, char **argumets){
+	cprintf("kernel version is 0.1 \n");
+	return 0;
+}
+int command_add_2_argument(int number_of_arguments, char **arguments){
+	int arg1;
+	int arg2;
+	int add_res;
+	arg1=strtol(arguments[1],NULL,10);
+	arg2=strtol(arguments[2],NULL,10);
+	add_res=arg1+arg2;
+	cprintf("the addition of %d + %d = %d ", arg1, arg2, add_res);
+
+return 0;
+}
 //===========================================================================
 //Lab2.Examples
 //=============
