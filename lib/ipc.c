@@ -11,53 +11,79 @@
 /********************/
 /*User IPC Functions*/
 /********************/
-int ipc_create_data_message(uint8 *mozadata, uint16 mozalength, struct Message* mozamsg)
+int ipc_create_data_message(uint8 *data, uint16 length, struct Message* msg)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [1] ipc_create_data_message
 	//Your code is here
 
-	if(mozalength==0 || mozalength>MSG_MAX_SIZE){
+	if (length == 0 || length > MSG_MAX_SIZE)
+	{
 		return E_MB_INV_MSG;
 	}
-	else{
-	      mozamsg->type =MSG_DATA;
-	      mozamsg->length=mozalength;
-	      for(int i=0; i<mozalength; i++){
 
-	    	  mozamsg->data[i] = mozadata[i];
-	      }
+	msg->type = MSG_DATA;
+	msg->length = length;
+	for (int i = 0; i < length; i++)
+	{
+		msg->data[i] = data[i];
 	}
 	return 0;
+
 	//Comment the following line
     //	panic("ipc_create_data_message() is not implemented yet...!!");
 	//Note: msg is a return param (passed by reference)
 
-	}
+}
 
 int ipc_send(uint32 destMailboxHandle, struct Message *msg)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [4] ipc_send
-	//Your code is here
-	//Comment the following line
-	panic("ipc_send() is not implemented yet...!!");
+	//Validate the message before entering the kernel
+	if (msg == NULL || msg->senderID != myEnv->env_id ||
+		(msg->type == MSG_DATA &&
+			(msg->length == 0 || msg->length > MSG_MAX_SIZE)))
+		return E_MB_OPER_FAILED;
 
+	return sys_ipc_send(destMailboxHandle, msg);
 }
 int ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [6] ipc_receive
-	//Your code is here
-	//Comment the following line
-	panic("ipc_receive() is not implemented yet...!!");
+	//Validate the message buffer before entering the kernel
+	if (msg == NULL || msg->receiverID != myEnv->env_id ||
+		msg->length > MSG_MAX_SIZE)
+		return E_MB_OPER_FAILED;
 
+	return sys_ipc_receive(srcMailboxHandle, msg);
 }
 int ipc_broadcast(uint32 destMailboxHandle, struct Message *msg)
 {
 	//TODO: [PROJECT'26.IM#5] IPC#2 - [6] ipc_broadcast
-	//Your code is here
-	//Comment the following line
-	panic("ipc_broadcast() is not implemented yet...!!");
 
-}
+
+		int ret;
+
+
+
+	        //step1: validating the message by checking the length, senderID, receiverID
+		if (msg->length > MSG_MAX_SIZE || msg->senderID != (uint32)myEnv->env_id || msg->receiverID != UINT_MAX)
+		   return E_MB_OPER_FAILED;
+
+
+
+
+	        //step2: calling sys_ipc_broadcast() and panic if it returns error
+		ret = sys_ipc_broadcast(destMailboxHandle, msg);
+		if (ret < 0)
+		   panic("ipc_broadcast failed: %d", ret);
+
+
+
+		return ret;
+	}
+	//panic("ipc_broadcast() is not implemented yet...!!");
+
+
 
 /******************************************************************************/
 //TODO: [PROJECT'26.IM#5] IPC#2 - [0] GIVEN FUNCTIONS
@@ -104,7 +130,7 @@ int ipc_connect(uint32 ownerID, char *mailboxName, uint8 connectType)
 	int ret = sys_ipc_connect(ownerID, mailboxName, connectType);
 	//4. If it returns error, return E_MB_OPER_FAILED. Else, return the value (i.e. mailboxHandle)
 	if (ret < 0) return E_MB_OPER_FAILED;
-		return ret;
+	return ret;
 }
 
 int ipc_disconnect(uint32 mailboxHandle)

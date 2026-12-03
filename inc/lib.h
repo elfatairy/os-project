@@ -24,7 +24,6 @@
 
 #define USED(x)		(void)(x)
 #define RAND(s,e)	((get_virtual_time().low % (e-s) + s))
-
 // libos.c or entry.S
 extern volatile char *binaryname;
 extern volatile struct Env *myEnv;
