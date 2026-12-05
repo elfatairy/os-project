@@ -192,6 +192,32 @@ void free_block(void *va) {
 void *realloc_block(void *va, uint32 newSize) {
   // TODO: [PROJECT'26.BONUS#1] KERNEL REALLOC - realloc_block
   // Your code is here
+
+	  if (va == NULL)
+	    return alloc_block(newSize);
+
+	  struct BlockMetaData *block = find_block_info(va);
+	  if (block == NULL)
+	    return NULL;
+
+	  if (newSize == 0) {
+	    free_block(va);
+	    return NULL;
+	  }
+
+	  uint32 sizee = BLOCK_SIZE(block->level) - META_DATA_SIZE;
+	  if (newSize <= sizee)
+	    return va;
+
+	  void *new_va = alloc_block(newSize);
+	  if (new_va == NULL)
+	    return NULL;
+
+	  memcpy(new_va, va, sizee);
+	  free_block(va);
+
+	  return new_va;
+
   // Comment the following line
-  panic("realloc_block() Not implemented yet");
+  //panic("realloc_block() Not implemented yet");
 }
