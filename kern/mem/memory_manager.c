@@ -32,30 +32,106 @@ void remove_ele_from_env(struct Env_Queue *q) {
   struct Env *e = LIST_FIRST(q);
 
   while ((i < size) && (e != NULL)) {
-
     if (e->page_2nd_WS_size == 0) { // fifo
-      struct WorkingSetElement *r_ele = LIST_FIRST(&(e->page_WS_active_list));
-      uint32 *r_pte = getPTEfromVA(e->env_page_directory, r_ele->virtual_address);
-      uint32 *r_page_table;
-      struct FrameInfo *r_frame = get_frame_info(e->env_page_directory, r_ele->virtual_address, &r_page_table);
-      if ((*r_pte & PERM_MODIFIED) != 0 && r_frame != NULL) {
-        pf_update_env_page(e, r_ele->virtual_address, r_frame);
-      }
-      unmap_frame(e->env_page_directory, r_ele->virtual_address);
-      kfree(r_ele);
-    } else { // lru
-      struct WorkingSetElement *r2_ele = LIST_LAST(&(e->page_WS_second_list));
-      uint32 *r2_pte = getPTEfromVA(e->env_page_directory, r2_ele->virtual_address);
-      uint32 *r2_page_table;
-      struct FrameInfo *r2_frame = get_frame_info(e->env_page_directory, r2_ele->virtual_address, &r2_page_table);
-      if ((*r2_pte & PERM_MODIFIED) != 0 && r2_frame != NULL) {
-        pf_update_env_page(e, r2_ele->virtual_address, r2_frame);
-      }
-      unmap_frame(e->env_page_directory, r2_ele->virtual_address);
-      kfree(r2_ele);
+      struct WS_List *list_fifo;
+      struct WorkingSetElement *r_ele;
+      list_fifo = &(e->page_WS_active_list);
+      r_ele = LIST_FIRST(list_fifo);
 
+      if (r_ele != NULL) {
+        uint32 va = ROUNDDOWN(r_ele->virtual_address, PAGE_SIZE);
+        uint32 *r_page_table = NULL;
+        struct FrameInfo *r_frame = get_frame_info(e->env_page_directory, va, &r_page_table);
+        // uint32 *r_pte = (r_page_table != NULL) ? &r_page_table[PTX(va)] : NULL;
+        uint32 *r_pte = getPTEfromVA(e->env_page_directory, va);
+        bool is_m = (e->env_status != ENV_EXIT && r_pte != NULL && (*r_pte & PERM_MODIFIED) != 0 && r_frame != NULL);
+        uint8 p_buf[PAGE_SIZE];
+
+        if (is_m) {
+          uint32 old_cr3 = rcr3();
+          *r_pte |= PERM_PRESENT;
+          if (old_cr3 != e->env_cr3) {
+            lcr3(e->env_cr3);
+          } else {
+            tlb_invalidate(e->env_page_directory, (void *)va);
+          }
+          memcpy(p_buf, (void *)va, PAGE_SIZE);
+          if (old_cr3 != e->env_cr3) {
+            lcr3(old_cr3);
+          }
+        }
+
+        struct WorkingSetElement *next_ele = LIST_NEXT(r_ele);
+        unmap_frame(e->env_page_directory, va);
+        LIST_REMOVE(list_fifo, r_ele);
+        if (e->page_last_WS_element == r_ele) {
+          e->page_last_WS_element = (next_ele != NULL) ? next_ele : LIST_FIRST(&(e->page_WS_active_list));
+        }
+
+        bool kheap_locked = holding_kspinlock(&lk);
+        if (kheap_locked) {
+          release_kspinlock(&lk);
+        }
+        kfree(r_ele);
+        if (is_m) {
+          pf_add_env_page(e, va, p_buf);
+          e->nPageOut++;
+        }
+        if (kheap_locked) {
+          acquire_kspinlock(&lk);
+        }
+      }
+    } else { // lru
+      struct WS_List *list_lru;
+      struct WorkingSetElement *r2_ele;
+      list_lru = &(e->page_WS_second_list);
+      r2_ele = LIST_LAST(list_lru);
+      if (r2_ele == NULL) {
+        list_lru = &(e->page_WS_active_list);
+        r2_ele = LIST_LAST(list_lru);
+      }
+
+      if (r2_ele != NULL) {
+        uint32 va = ROUNDDOWN(r2_ele->virtual_address, PAGE_SIZE);
+        uint32 *r_page_table = NULL;
+        struct FrameInfo *r_frame = get_frame_info(e->env_page_directory, va, &r_page_table);
+        uint32 *r_pte = getPTEfromVA(e->env_page_directory, va);
+        bool is_m = (e->env_status != ENV_EXIT && (*r_pte & PERM_MODIFIED) != 0 && r_frame != NULL);
+        
+        uint8 p2_buf[PAGE_SIZE];
+        if (is_m) {
+          uint32 o_cr3 = rcr3();
+          *r_pte |= PERM_PRESENT;
+          if (o_cr3 != e->env_cr3) {
+            lcr3(e->env_cr3);
+          } else {
+            tlb_invalidate(e->env_page_directory, (void *)va);
+          }
+          memcpy(p2_buf, (void *)va, PAGE_SIZE);
+          if (o_cr3 != e->env_cr3) {
+            lcr3(o_cr3);
+          }
+        }
+
+        unmap_frame(e->env_page_directory, va);
+        LIST_REMOVE(list_lru, r2_ele);
+        bool kh_locked = holding_kspinlock(&lk);
+        if (kh_locked) {
+          release_kspinlock(&lk);
+        }
+        kfree(r2_ele);
+        if (is_m) {
+          pf_add_env_page(e, va, p2_buf);
+          e->nPageOut++;
+        }
+        if (kh_locked) {
+          acquire_kspinlock(&lk);
+        }
+      }
     }
-		e = LIST_NEXT(e);
+
+    e = LIST_NEXT(e);
+    i++;
   }
 }
 
@@ -183,12 +259,16 @@ int allocate_frame(struct FrameInfo **ptr_frame_info) {
       // Your code is here
       // Comment the following line
       //  panic("ERROR: Kernel run out of memory... allocate_frame cannot find a free frame.\n");
-			
+
       for (uint8 i = 0; i < num_of_ready_queues; i++) {
         remove_ele_from_env(&(ProcessQueues.env_ready_queues[i]));
       }
-			remove_ele_from_env(&(ProcessQueues.env_new_queue));
-			remove_ele_from_env(&(ProcessQueues.env_exit_queue));
+      remove_ele_from_env(&(ProcessQueues.env_new_queue));
+      remove_ele_from_env(&(ProcessQueues.env_exit_queue));
+      *ptr_frame_info = LIST_FIRST(&MemFrameLists.free_frame_list);
+      if (*ptr_frame_info == NULL) {
+        panic("allocate_frame: no free frames after reclaiming environments");
+      }
     }
 
     LIST_REMOVE(&MemFrameLists.free_frame_list, *ptr_frame_info);

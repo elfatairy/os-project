@@ -180,21 +180,12 @@ void _main(void)
 		char prefix[NAMELEN] = "MB";
 		char MBIndex[4];
 		char MBName[NAMELEN];
-		int i = 3;
-		while (LIST_SIZE(&(myEnv->mailboxHandles.mailbox_handles_list)) < MB_MAX_HANDLES)
+		for (int i = 3; i < MB_MAX_HANDLES; ++i)
 		{
 			ltostr(i, MBIndex);
 			strcconcat(prefix, MBIndex, MBName);
 			int handle = sys_ipc_create_mailbox(MBName);
-			if (handle < 0)
-			{
-				is_correct = 0;
-				cprintf_colored(TEXT_TESTERR_CLR,
-					"%~Failed to create %s: ret=%d, active handles=%d\n",
-					MBName, handle, LIST_SIZE(&(myEnv->mailboxHandles.mailbox_handles_list)));
-				break;
-			}
-			++i;
+			if (handle < 0) {is_correct = 0; cprintf_colored(TEXT_TESTERR_CLR,"%~Failed to create MB\n"); }
 		}
 
 		cprintf_colored(TEXT_light_cyan, "%~\n	MB Handles List is Full\n") ;

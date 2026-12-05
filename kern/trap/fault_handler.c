@@ -347,7 +347,7 @@ void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
             LIST_INSERT_BEFORE(&(faulted_env->page_WS_active_list), faulted_env->page_last_WS_element, n_element);
           }
 
-          if ((activeWSSize == faulted_env->page_WS_max_size) && (faulted_env->page_last_WS_element == NULL)) {
+          if ((LIST_SIZE(&(faulted_env->page_WS_active_list)) == faulted_env->page_WS_max_size) && (faulted_env->page_last_WS_element == NULL)) {
             faulted_env->page_last_WS_element = LIST_FIRST(&(faulted_env->page_WS_active_list));
           }
         } else {
@@ -363,7 +363,7 @@ void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
           LIST_INSERT_BEFORE(&(faulted_env->page_WS_active_list), faulted_env->page_last_WS_element, n_element);
         }
 
-        if ((activeWSSize == faulted_env->page_WS_max_size) && (faulted_env->page_last_WS_element == NULL)) {
+        if ((LIST_SIZE(&(faulted_env->page_WS_active_list)) == faulted_env->page_WS_max_size) && (faulted_env->page_last_WS_element == NULL)) {
           faulted_env->page_last_WS_element = LIST_FIRST(&(faulted_env->page_WS_active_list));
         }
       }
