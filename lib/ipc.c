@@ -15,45 +15,58 @@ int ipc_create_data_message(uint8 *datamoaz, uint16 lengthmoaz, struct Message* 
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [1] ipc_create_data_message
 	//Your code is here
-
+	//validte el length ll mesg
 	if (lengthmoaz == 0 || lengthmoaz > MSG_MAX_SIZE)
 	{
 		return E_MB_INV_MSG;
 	}
-
+	//get el type ll data
 	msgmoaz->type = MSG_DATA;
 	msgmoaz->length = lengthmoaz;
+	//get bytes of data
 	for (int i = 0; i < lengthmoaz; i++)
 	{
 		msgmoaz->data[i] = datamoaz[i];
 	}
 	return 0;
-
 	//Comment the following line
     //	panic("ipc_create_data_message() is not implemented yet...!!");
 	//Note: msg is a return param (passed by reference)
-
 }
 
 int ipc_send(uint32 destmailboxmoaz, struct Message *msgmoaz)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [4] ipc_send
-	//Validate the message before entering the kernel
-	if (msgmoaz == NULL || msgmoaz->senderID != myEnv->env_id ||
-		(msgmoaz->type == MSG_DATA &&
-			(msgmoaz->length == 0 || msgmoaz->length > MSG_MAX_SIZE)))
+	//validate msg
+	if (msgmoaz == NULL){
 		return E_MB_OPER_FAILED;
-
+	}
+	if(msgmoaz->senderID != myEnv->env_id ){
+		return E_MB_OPER_FAILED;
+	}
+	if(msgmoaz->type == MSG_DATA){
+		if(msgmoaz->length == 0 || msgmoaz->length > MSG_MAX_SIZE){
+				return E_MB_OPER_FAILED;
+		}
+	}
+	//call kernel side after vallidetion
 	return sys_ipc_send(destmailboxmoaz, msgmoaz);
-}
+	}
+
 int ipc_receive(uint32 srcmailboxmoaz, struct Message *msgmoaz)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [6] ipc_receive
 	//Validate the message buffer before entering the kernel
-	if (msgmoaz == NULL || msgmoaz->receiverID != myEnv->env_id ||
-			msgmoaz->length > MSG_MAX_SIZE)
+	if (msgmoaz == NULL){
 		return E_MB_OPER_FAILED;
-
+	}
+	if(msgmoaz->receiverID != myEnv->env_id ){
+		return E_MB_OPER_FAILED;
+	}
+	if(msgmoaz->length > MSG_MAX_SIZE){
+		return E_MB_OPER_FAILED;
+	}
+	//after vallidation call kernell side
 	return sys_ipc_receive(srcmailboxmoaz , msgmoaz);
 }
 int ipc_broadcast(uint32 destMailboxHandle, struct Message *msg)
