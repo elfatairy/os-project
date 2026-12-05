@@ -210,20 +210,25 @@ void *malloc(uint32 size) {
   //==============================================================
   // TODO: [PROJECT'26.IM#2] USER HEAP - [3] malloc
   // Your code is here
+  // TODO: [PROJECT'26.IM#2] USER HEAP - [3] malloc
+  // Your code is here
   if (size <= DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE) {
-    return alloc_block(size);
+	  return alloc_block(size);
   }
-
+  if (size > USER_HEAP_MAX - USER_HEAP_START) {
+	  return NULL;
+  }
   uint32 required_size = ROUNDUP(size, PAGE_SIZE);
 
   void *area_start = get_free_area(required_size);
+
   if (area_start == NULL) {
-    return NULL;
+	  return NULL;
   }
 
   sys_allocate_user_mem((uint32)area_start, required_size);
-
   return area_start;
+
   // Comment the following line
   // panic("malloc() is not implemented yet...!!");
 }
@@ -231,7 +236,6 @@ void *malloc(uint32 size) {
 //=================================
 // [4] FREE SPACE FROM USER HEAP:
 //=================================
-
 void free(void *virtual_address) {
   // TODO: [PROJECT'26.IM#2] USER HEAP - [5] free
   // Your code is here
@@ -239,71 +243,87 @@ void free(void *virtual_address) {
     free_block(virtual_address);
     return;
   }
-
   if ((uint32)virtual_address < uheapPageAllocStart || (uint32)virtual_address >= uheapPageAllocBreak) {
-    panic("invalid address");
+    panic("the address is invalid");
   }
+  uint32 area_start = ROUNDDOWN( (uint32)virtual_address, PAGE_SIZE);
+  uint32 pagez_num = get_area_size(area_start);
 
-  uint32 area_start = ROUNDDOWN((uint32)virtual_address, PAGE_SIZE);
-
-  uint32 num_of_pages = get_area_size(area_start);
-
-  if (num_of_pages == 0) {
-    panic("this address not allocated");
+  if (pagez_num == 0) {
+    panic("this address isn't allocated" );
   }
-  uint32 size_of_area = num_of_pages * PAGE_SIZE;
-
-  struct AreaMetaData *spare = create_area_metadata(NULL, 0);
-  if (spare == NULL) {
-    panic("there is no enough memory for new area meta data");
-  }
-  set_area_size(area_start, 0);
-
-  sys_free_user_mem(area_start, size_of_area);
+  uint32 size_of_area = pagez_num* PAGE_SIZE;
 
   struct AreaMetaData *next_area = NULL;
-  struct AreaMetaData *prev_area = NULL;
+  struct AreaMetaData* prev_area = NULL;
+  struct AreaMetaData *spare = NULL;
 
   get_next_prev_free_area(area_start, size_of_area, &next_area, &prev_area);
 
-  uint32 merged_area = area_start;
+  if (next_area ==NULL && prev_area == NULL && area_start + size_of_area != uheapPageAllocBreak) {
+    spare = create_area_metadata(NULL, 0);
+    if (spare == NULL) {
+      panic("free: no enough memory for new area meta data");
+    }
 
-  uint32 size_after_merge = size_of_area;
-
-  if (next_area != NULL) {
-    size_after_merge += next_area->size;
-    LIST_REMOVE(&freeAreaList, next_area);
+    get_next_prev_free_area(area_start, size_of_area, &next_area, &prev_area);
   }
 
+  set_area_size(area_start, 0);
+  sys_free_user_mem(area_start, size_of_area);
+
+  uint32 merged_start = area_start;
+  uint32 merged_size = size_of_area;
+
+  if (next_area != NULL) {
+    merged_size = merged_size + next_area->size;
+    LIST_REMOVE(&freeAreaList, next_area);
+  }
   if (prev_area != NULL) {
-    merged_area = (uint32)prev_area->start_address;
-    size_after_merge += prev_area->size;
+    merged_start = (uint32)prev_area->start_address;
+    merged_size = merged_size + prev_area->size;
     LIST_REMOVE(&freeAreaList, prev_area);
   }
 
-  if (merged_area + size_after_merge == uheapPageAllocBreak) {
-    uheapPageAllocBreak = merged_area;
-  } else {
-    spare->start_address = (void *)merged_area;
-    spare->size = size_after_merge;
-    LIST_INSERT_TAIL(&freeAreaList, spare);
-    spare = NULL;
+  struct AreaMetaData *used_node = NULL;
+
+  if (merged_start + merged_size == uheapPageAllocBreak) {
+    uheapPageAllocBreak = merged_start;
   }
-  if (next_area != NULL) {
-    remove_area_metadata(next_area);
+  else {
+    if (prev_area != NULL) {
+      used_node = prev_area;
+    }
+
+    else if (next_area != NULL) {
+      used_node = next_area;
+    }
+
+    else {
+      used_node = spare;
+    }
+
+    used_node->start_address = (void *)merged_start;
+
+    used_node->size = merged_size;
+
+    LIST_INSERT_TAIL(&freeAreaList, used_node);
   }
 
-  if (prev_area != NULL) {
+  if (prev_area != NULL && prev_area != used_node) {
     remove_area_metadata(prev_area);
   }
 
-  if (spare != NULL) {
+  if (next_area != NULL && next_area != used_node) {
+    remove_area_metadata(next_area);
+  }
+
+  if (spare != NULL && spare != used_node) {
     remove_area_metadata(spare);
   }
 
-  // Comment the following line
-  // panic("free() is not implemented yet...!!");
 }
+
 
 //=================================
 // [5] ALLOCATE SHARED VARIABLE:

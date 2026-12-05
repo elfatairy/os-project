@@ -490,182 +490,65 @@ void *krealloc(void *virtual_address, uint32 new_size) {
 
   //  first check if virtual_address is within the kernal heap limits
 
+	if (virtual_address == NULL) {
+		return kmalloc(new_size);
+	}
 
-    // CASE 1: NULL ADDRESS
-    if (virtual_address == NULL) return kmalloc(new_size);
+	if (new_size == 0) {
+		kfree(virtual_address);
+	    return NULL;
+	}
 
-    // CASE 2: ZERO SIZE
-    if (new_size == 0)
-    {
-        kfree(virtual_address);
-        return NULL;
-    }
+	if (new_size > KERNEL_HEAP_MAX - KERNEL_HEAP_START) {
+	    return NULL;
+	}
 
-    // CASE 3: IDENTIFY OLD ALLOCATION
-    uint32 old_capacity = 0;
-    int old_is_block = 0;
+	uint32 old_sizeee = 0;
+	int old_is_block = 0;
 
-    if (!get_krealloc_info(virtual_address,
-                           &old_capacity,
-                           &old_is_block))
-    {
-        return NULL;
-    }
+	acquire_kspinlock(&lk);
+	int found = get_krealloc_info(virtual_address, &old_sizeee, &old_is_block);
+	release_kspinlock(&lk);
 
-    // CASE 4: IDENTIFY NEW ALLOCATION TYPE
-    int new_is_block =
-        (new_size <= DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE);
+	if (!found) {
+		return NULL;
+	}
 
-    // CASE 5: CHECK IF RESIZING IS NECESSARY
-    if (old_is_block == new_is_block &&
-        new_size <= old_capacity)
-    {
-        return virtual_address;
-    }
+	int new_is_block = (new_size <= DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE);
 
-    // CASE 6: ALLOCATE NEW SPACE
-    void *new_address = kmalloc(new_size);
-    if (new_address == NULL)
-        return NULL;
+	if (old_is_block == new_is_block && new_size <= old_sizeee) {
+		if (old_is_block) {
+	    return virtual_address;
+		}
+		uint32 old_pages = old_sizeee / PAGE_SIZE;
+		uint32 new_pages = ROUNDUP(new_size, PAGE_SIZE) / PAGE_SIZE;
+		if (new_pages == old_pages) {
+			return virtual_address;
+		}
+		uint32 tail_start = (uint32)virtual_address + new_pages * PAGE_SIZE;
 
-    // CASE 7: COPY OLD DATA
-    uint32 copy_size = (old_capacity < new_size)
-                           ? old_capacity
-                           : new_size;
+		acquire_kspinlock(&lk);
+		set_area_size((uint32)virtual_address, new_pages);
+		set_area_size(tail_start, old_pages - new_pages);
+		release_kspinlock(&lk);
 
-    memcpy(new_address, virtual_address, copy_size);
+		kfree((void *)tail_start);
 
-    // CASE 8: FREE OLD ALLOCATION
-    kfree(virtual_address);
+		return virtual_address;
+	}
 
-    // CASE 9: RETURN NEW ADDRESS
-    return new_address;
+	void *newer_address = kmalloc(new_size);
+	if (newer_address == NULL) {
+		return NULL;
+	}
 
-/*
-  acquire_kspinlock(&lk);
-  if ((uint32)virtual_address >= KERNEL_HEAP_MAX ||
-      (uint32)virtual_address < KERNEL_HEAP_START) {
-  }
-  if (virtual_address == NULL) {
-    release_kspinlock(&lk);
-    void *start_add = kmalloc(new_size);
-    return start_add;
-  }
+	uint32 copy_size = new_size;
+	if (old_sizeee < new_size) {
+		copy_size = old_sizeee;
+	}
+	memcpy(newer_address, virtual_address, copy_size);
 
-  uint32 old_size = get_area_size((uint32)virtual_address) * PAGE_SIZE;
-  if (old_size == 0) {
-    release_kspinlock(&lk);
-    void *start_add = kmalloc(new_size);
-    return start_add;
-  }
-  if (new_size == 0) {
-    release_kspinlock(&lk);
-    kfree(virtual_address);
-    return NULL;
-  }
+	kfree(virtual_address);
+	return newer_address;
 
-  if (old_size == new_size) {
-    release_kspinlock(&lk);
-    return (void *)virtual_address;
-  }
-  //////////////////////////////////////////////////////////////////////////////////////////
-  if (new_size > old_size) {
-    int t_p_index = PTX(virtual_address);
-    uint32 *ptr_page_table;
-    int ret = get_page_table(ptr_page_directory, (uint32)virtual_address,
-                             &ptr_page_table);
-    if (ret != TABLE_IN_MEMORY) {
-      release_kspinlock(&lk);
-      panic("something wrong in allocating page");
-    }
-    if (is_buddy_space_page(ptr_page_table[t_p_index])) {
-      if (new_size >= DYN_ALLOC_MAX_BLOCK_SIZE) {
-
-        release_kspinlock(&lk);
-        uint32 new_va_dd = (uint32)kmalloc(new_size);
-        acquire_kspinlock(&lk);
-
-        move_data((uint32)virtual_address, new_va_dd, old_size);
-        free_block(virtual_address);
-
-        release_kspinlock(&lk);
-        return (void *)new_va_dd;
-        //
-
-      } else {
-        uint32 new_va_dd = (uint32)alloc_block(new_size);
-        free_block(virtual_address);
-
-        release_kspinlock(&lk);
-        return (void *)new_va_dd;
-      }
-      ///////////////////////////////////////////////////////////////////////////////////////
-    } else {
-      struct AreaMetaData *el2 = NULL;
-      uint32 dif_size = new_size - old_size;
-      get_next_prev_free_area((uint32)virtual_address, dif_size, &el2, NULL);
-      if (el2 == NULL) {
-        release_kspinlock(&lk);
-        uint32 new_v_add = (uint32)kmalloc(new_size);
-        acquire_kspinlock(&lk);
-
-        move_data((uint32)virtual_address, new_v_add, old_size);
-
-        release_kspinlock(&lk);
-        kfree(virtual_address);
-
-        return (void *)new_v_add;
-      } else {
-        uint32 new_vadd = (uint32)el2->start_address;
-        kheap_alloc_helper(new_vadd, new_size);
-        set_area_size((uint32)virtual_address, new_size / PAGE_SIZE);
-
-        release_kspinlock(&lk);
-        return virtual_address;
-      }
-    }
-  } else {
-    int t_p_index = PTX(virtual_address);
-    uint32 *ptr_page_table;
-    int ret = get_page_table(ptr_page_directory, (uint32)virtual_address, &ptr_page_table);
-
-    if (ret != TABLE_IN_MEMORY) {
-      release_kspinlock(&lk);
-      panic("something wrong in allocating page");
-    }
-    if (is_buddy_space_page(ptr_page_table[t_p_index])) {
-      void *new_vadd = alloc_block(new_size);
-      free_block(virtual_address);
-
-      release_kspinlock(&lk);
-      return new_vadd;
-    } else {
-      if (new_size >= DYN_ALLOC_MAX_BLOCK_SIZE) {
-        uint32 limit = (uint32)virtual_address + new_size;
-        uint32 deleted_size = old_size - new_size;
-        uint32 deleted_limit = limit + deleted_size;
-        uint32 i = limit;
-        while (i < deleted_limit) {
-          unmap_frame(ptr_page_directory, limit);
-          i += PAGE_SIZE;
-        }
-        struct AreaMetaData *newFreeArea = create_area_metadata((void *)limit, deleted_size);
-        LIST_INSERT_TAIL(&freeAreaList, newFreeArea);
-        set_area_size((uint32)virtual_address, (uint16)new_size / PAGE_SIZE);
-
-        release_kspinlock(&lk);
-        return virtual_address;
-      } else {
-        void *new_vadd = alloc_block(new_size);
-        free_block(virtual_address);
-
-        release_kspinlock(&lk);
-        return new_vadd;
-      }
-    }
-  }
-
-  release_kspinlock(&lk);
-  return NULL;
-  */
 }
