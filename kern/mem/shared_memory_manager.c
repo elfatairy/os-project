@@ -117,7 +117,7 @@ struct Share *alloc_share(int32 ownerID, char *shareName, uint32 size, uint8 isW
   share->size = size;
   share->handle = NULL;
   strncpy(share->name, shareName, NAMELEN - 1);
-	share->name[NAMELEN - 1] = '\0';
+  share->name[NAMELEN - 1] = '\0';
   uint32 nPages = ROUNDUP(size, PAGE_SIZE) / PAGE_SIZE;
 
   uint32 frameStorageSize = sizeof(struct FrameInfo *) * nPages;
@@ -149,9 +149,7 @@ int create_shared_object(int32 ownerID, char *shareName, uint32 size, uint8 isWr
 
   struct ShareHandle *shareHandle = NULL;
   acquire_kspinlock(&myenv->shareHandles.handleslock);
-  {
-    shareHandle = allocate_share_handle(myenv);
-  }
+  shareHandle = allocate_share_handle(myenv);
   release_kspinlock(&myenv->shareHandles.handleslock);
   if (shareHandle == NULL) {
     return E_NO_SHARE_HANDLE;
@@ -160,9 +158,7 @@ int create_shared_object(int32 ownerID, char *shareName, uint32 size, uint8 isWr
   struct Share *share = alloc_share(ownerID, shareName, size, isWritable);
   if (share == NULL) {
     acquire_kspinlock(&myenv->shareHandles.handleslock);
-    {
-      free_share_handle(myenv, shareHandle);
-    }
+    free_share_handle(myenv, shareHandle);
     release_kspinlock(&myenv->shareHandles.handleslock);
     return E_NO_SHARE;
   }
@@ -190,16 +186,11 @@ int create_shared_object(int32 ownerID, char *shareName, uint32 size, uint8 isWr
   }
 
   acquire_kspinlock(&AllShares.shareslock);
-  {
-    LIST_INSERT_TAIL(&AllShares.shares_list, share);
-  }
-  release_kspinlock(&AllShares.shareslock);
-
   acquire_kspinlock(&myenv->shareHandles.handleslock);
-  {
-    LIST_INSERT_TAIL(&myenv->shareHandles.share_handles_list, shareHandle);
-  }
+  LIST_INSERT_TAIL(&AllShares.shares_list, share);
+  LIST_INSERT_TAIL(&myenv->shareHandles.share_handles_list, shareHandle);
   release_kspinlock(&myenv->shareHandles.handleslock);
+  release_kspinlock(&AllShares.shareslock);
 
   return share->ID;
 }
@@ -221,7 +212,6 @@ int get_share_info(int32 ownerID, char *shareName, int *size) {
     return E_SHARED_MEM_NOT_EXISTS;
   }
 
-  int ret = E_SHARED_MEM_NOT_EXISTS;
   struct ShareHandle *sh = NULL;
   acquire_kspinlock(&e->shareHandles.handleslock);
   {
@@ -229,10 +219,9 @@ int get_share_info(int32 ownerID, char *shareName, int *size) {
       if (strcmp(sh->name, shareName) == 0) {
         struct Share *share = (struct Share *)(sh->ID | 0x80000000);
         if (share->ID == sh->ID) {
-          if (size != NULL) {
-            *size = share->size;
-          }
-          ret = sh->ID;
+          *size = share->size;
+          release_kspinlock(&e->shareHandles.handleslock);
+          return sh->ID;
           break;
         }
       }
@@ -240,7 +229,7 @@ int get_share_info(int32 ownerID, char *shareName, int *size) {
   }
   release_kspinlock(&e->shareHandles.handleslock);
 
-  return ret;
+  return E_SHARED_MEM_NOT_EXISTS;
 }
 
 //======================
@@ -257,13 +246,11 @@ int get_shared_object(int shareID, void *virtual_address) {
   struct Share *share = NULL;
   struct Share *iter = NULL;
   acquire_kspinlock(&AllShares.shareslock);
-  {
-    LIST_FOREACH(iter, &AllShares.shares_list, Share) {
-      if (iter->ID == shareID) {
-        share = iter;
-        share->references++;
-        break;
-      }
+  LIST_FOREACH(iter, &AllShares.shares_list, Share) {
+    if (iter->ID == shareID) {
+      share = iter;
+      share->references++;
+      break;
     }
   }
   release_kspinlock(&AllShares.shareslock);

@@ -36,7 +36,9 @@ LIST_HEAD(AreaList, AreaMetaData); // Declares 'struct BlockList'
 struct AreaList freeAreaList;
 /******************************************************************************/
 // Helpers
-int move_data(uint32 old_va, uint32 new_va, uint32 o_size);
+void *kmalloc_pages_unlocked(unsigned int size);  
+int kfree_pages_unlocked(void *virtual_address);
+
 int kheap_alloc_helper(uint32 va, uint32 size);
 
 int mark_buddy_space_page(uint32 va);

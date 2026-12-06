@@ -68,17 +68,10 @@ void remove_ele_from_env(struct Env_Queue *q) {
           e->page_last_WS_element = (next_ele != NULL) ? next_ele : LIST_FIRST(&(e->page_WS_active_list));
         }
 
-        bool kheap_locked = holding_kspinlock(&lk);
-        if (kheap_locked) {
-          release_kspinlock(&lk);
-        }
         kfree(r_ele);
         if (is_m) {
           pf_add_env_page(e, va, p_buf);
           e->nPageOut++;
-        }
-        if (kheap_locked) {
-          acquire_kspinlock(&lk);
         }
       }
     } else { // lru
@@ -96,7 +89,7 @@ void remove_ele_from_env(struct Env_Queue *q) {
         uint32 *r_page_table = NULL;
         struct FrameInfo *r_frame = get_frame_info(e->env_page_directory, va, &r_page_table);
         uint32 *r_pte = getPTEfromVA(e->env_page_directory, va);
-        bool is_m = (e->env_status != ENV_EXIT && (*r_pte & PERM_MODIFIED) != 0 && r_frame != NULL);
+        bool is_m = (e->env_status != ENV_EXIT && r_pte != NULL && (*r_pte & PERM_MODIFIED) != 0 && r_frame != NULL);
         
         uint8 p2_buf[PAGE_SIZE];
         if (is_m) {
@@ -115,17 +108,10 @@ void remove_ele_from_env(struct Env_Queue *q) {
 
         unmap_frame(e->env_page_directory, va);
         LIST_REMOVE(list_lru, r2_ele);
-        bool kh_locked = holding_kspinlock(&lk);
-        if (kh_locked) {
-          release_kspinlock(&lk);
-        }
         kfree(r2_ele);
         if (is_m) {
           pf_add_env_page(e, va, p2_buf);
           e->nPageOut++;
-        }
-        if (kh_locked) {
-          acquire_kspinlock(&lk);
         }
       }
     }
@@ -260,13 +246,25 @@ int allocate_frame(struct FrameInfo **ptr_frame_info) {
       // Comment the following line
       //  panic("ERROR: Kernel run out of memory... allocate_frame cannot find a free frame.\n");
 
+      release_kspinlock(&MemFrameLists.mfllock);
+      bool kheap_lock_already_held = holding_kspinlock(&lk);
+      if (kheap_lock_already_held) {
+        release_kspinlock(&lk);
+      }
       for (uint8 i = 0; i < num_of_ready_queues; i++) {
         remove_ele_from_env(&(ProcessQueues.env_ready_queues[i]));
       }
       remove_ele_from_env(&(ProcessQueues.env_new_queue));
       remove_ele_from_env(&(ProcessQueues.env_exit_queue));
+      if (kheap_lock_already_held) {
+        acquire_kspinlock(&lk);
+      }
+      acquire_kspinlock(&MemFrameLists.mfllock);
       *ptr_frame_info = LIST_FIRST(&MemFrameLists.free_frame_list);
       if (*ptr_frame_info == NULL) {
+        if (!lock_already_held) {
+          release_kspinlock(&MemFrameLists.mfllock);
+        }
         panic("allocate_frame: no free frames after reclaiming environments");
       }
     }

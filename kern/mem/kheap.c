@@ -17,30 +17,6 @@
 //===================================//
 //==================================================================================//
 
-int move_data(uint32 old_va, uint32 new_va, uint32 o_size) {
-  uint32 bytes_moved = 0;
-
-  while (bytes_moved < o_size) {
-    uint32 *old_ptr_page = NULL;
-    int ret = get_page_table(ptr_page_directory, old_va, &old_ptr_page);
-    if (ret == TABLE_IN_MEMORY && old_ptr_page != NULL) {
-      int old_t_x = PTX(old_va);
-      int PERM = (old_ptr_page[old_t_x] & 0xFFF);
-      struct FrameInfo *current_frame =
-          get_frame_info(ptr_page_directory, old_va, &old_ptr_page);
-      if (current_frame != NULL) {
-        map_frame(ptr_page_directory, current_frame, new_va, PERM);
-        unmap_frame(ptr_page_directory, old_va);
-      }
-    }
-    old_va += PAGE_SIZE;
-    new_va += PAGE_SIZE;
-    bytes_moved += PAGE_SIZE;
-  }
-
-  return 0;
-}
-
 int kheap_alloc_helper(uint32 va, uint32 size) {
   va = EXTRACT_ADDRESS(va);
   uint32 limit = va + size;
@@ -140,15 +116,16 @@ void *create_buddy_space() {
   // Your code is here
   // Comment the following line
   //	panic("create_buddy_space() not implemented");
-  release_kspinlock(&lk);
-  void *buddy_va = kmalloc(PAGE_SIZE);
-  acquire_kspinlock(&lk);
-  if (buddy_va == NULL) {
-    return NULL;
+  bool lock_already_held = holding_kspinlock(&lk);
+  if (!lock_already_held) {
+    acquire_kspinlock(&lk);
   }
-
-  if (mark_buddy_space_page((uint32)buddy_va) != 0) {
-    return NULL;
+  void *buddy_va = kmalloc_pages_unlocked(PAGE_SIZE);
+  if (buddy_va != NULL && mark_buddy_space_page((uint32)buddy_va) != 0) {
+    buddy_va = NULL;
+  }
+  if (!lock_already_held) {
+    release_kspinlock(&lk);
   }
 
   return buddy_va;
@@ -171,7 +148,7 @@ void delete_buddy_space(void *buddy_vaaa) {
   }
 
   unmark_buddy_space_page((uint32)buddy_vaaa);
-  unmap_frame(ptr_page_directory, (uint32)buddy_vaaa);
+  kfree_pages_unlocked(buddy_vaaa);
   //   // Comment the following line
   //   // panic("delete_buddy_space() not implemented");
 }
@@ -184,7 +161,7 @@ void *get_free_area(unsigned int size) {
   uint32 required_pages = size / PAGE_SIZE;
 
   if (kheapPlacementStrategy == KHP_PLACE_CUSTOMFIT) {
-    struct AreaMetaData *el;
+    struct AreaMetaData *el = NULL;
     struct AreaMetaData *used_area = NULL;
 
     LIST_FOREACH(el, &freeAreaList, AreaMetaData) {
@@ -244,6 +221,22 @@ void get_next_prev_free_area(uint32 area_start, uint32 area_size, struct AreaMet
   }
 }
 
+void *kmalloc_pages_unlocked(unsigned int size) {
+  uint32 required_size = ROUNDUP(size, PAGE_SIZE);
+
+  void *area_start = get_free_area(required_size);
+  if (area_start == NULL) {
+    return NULL;
+  }
+
+  if (kheap_alloc_helper((uint32)area_start, required_size) != 0) {
+    kfree_pages_unlocked(area_start);
+    return NULL;
+  }
+
+  return area_start;
+}
+
 void *kmalloc(unsigned int size) {
   // TODO: [PROJECT'26.GM#2] KERNEL HEAP - [6] kmalloc
   // Your code is here
@@ -257,55 +250,17 @@ void *kmalloc(unsigned int size) {
     return va;
   }
 
-  uint32 required_size = ROUNDUP(size, PAGE_SIZE);
-
-  void *area_start = get_free_area(required_size);
-  if (area_start == NULL) {
-    release_kspinlock(&lk);
-    return NULL;
-  }
-  // kpanic_into_prompt("kmalloc() is not implemented yet...!!\n");
-
-  // kheap_alloc_helper always return 0 but in case the panic in alloc_frame was
-  // changed to non-zero return value in the future
-  if (kheap_alloc_helper((uint32)area_start, required_size) != 0) {
-    kfree(area_start);
-    release_kspinlock(&lk);
-    return NULL;
-  }
-
+  void *area_start = kmalloc_pages_unlocked(size);
   release_kspinlock(&lk);
   return area_start;
   /*EFFICIENT IMPLEMENTATION ~O(#FREE BLOCKS + #ALLOCATED PAGES) IS REQUIRED */
 }
 
-void kfree(void *virtual_address) {
-  // TODO: [PROJECT'26.GM#2] KERNEL HEAP - [7] kfree
-
-  acquire_kspinlock(&lk);
-  if (virtual_address == NULL || (uint32)virtual_address < KERNEL_HEAP_START || (uint32)virtual_address >= KERNEL_HEAP_MAX) {
-    release_kspinlock(&lk);
-    panic("invalid address");
-  }
-
-  uint32 *ptr_page_table = NULL;
-  if (get_page_table(ptr_page_directory, (uint32)virtual_address, &ptr_page_table) == TABLE_NOT_EXIST) {
-    release_kspinlock(&lk);
-    panic("this address not allocated");
-  }
-
-  uint32 pte = ptr_page_table[PTX((uint32)virtual_address)];
-  if (is_buddy_space_page(pte)) {
-    free_block(virtual_address);
-    release_kspinlock(&lk);
-    return;
-  }
-
+int kfree_pages_unlocked(void *virtual_address) {
   uint32 current_area_NG = ROUNDDOWN((uint32)virtual_address, PAGE_SIZE);
   uint32 num_of_pages = get_area_size(current_area_NG);
   if (num_of_pages == 0) {
-    release_kspinlock(&lk);
-    panic("this address not allocated");
+    return -1;
   }
 
   uint32 size_of_area = num_of_pages * PAGE_SIZE;
@@ -340,18 +295,46 @@ void kfree(void *virtual_address) {
 
   if (merged_area + size_after_merge == kheapPageAllocBreak) {
     kheapPageAllocBreak = merged_area;
-    release_kspinlock(&lk);
-    return;
+    return 0;
   }
 
   struct AreaMetaData *my_new_merged_area_NG = create_area_metadata((void *)merged_area, size_after_merge);
   if (my_new_merged_area_NG == NULL) {
-    release_kspinlock(&lk);
-    panic("there is no enough memory for new area meta data");
+    return -2;
   }
   LIST_INSERT_TAIL(&freeAreaList, my_new_merged_area_NG);
-  release_kspinlock(&lk);
+  return 0;
+}
 
+void kfree(void *virtual_address) {
+  // TODO: [PROJECT'26.GM#2] KERNEL HEAP - [7] kfree
+
+  acquire_kspinlock(&lk);
+  if (virtual_address == NULL || (uint32)virtual_address < KERNEL_HEAP_START || (uint32)virtual_address >= KERNEL_HEAP_MAX) {
+    release_kspinlock(&lk);
+    panic("invalid address");
+  }
+
+  uint32 *ptr_page_table = NULL;
+  if (get_page_table(ptr_page_directory, (uint32)virtual_address, &ptr_page_table) == TABLE_NOT_EXIST) {
+    release_kspinlock(&lk);
+    panic("this address not allocated");
+  }
+
+  uint32 pte = ptr_page_table[PTX((uint32)virtual_address)];
+  if (is_buddy_space_page(pte)) {
+    free_block(virtual_address);
+    release_kspinlock(&lk);
+    return;
+  }
+
+  int res = kfree_pages_unlocked(virtual_address);
+  if (res < 0) {
+    release_kspinlock(&lk);
+    panic("kfree pages panic");
+  }
+
+  release_kspinlock(&lk);
   //   // Comment the following line
   //   // panic("kfree() not implemented");
   //
@@ -404,7 +387,7 @@ unsigned int kheap_virtual_address(unsigned int physical_address) {
 //============================== BONUS FUNCTION
 //===================================//
 //Helper Functions//
-static int get_krealloc_info(void *va, uint32 *capacity, int *is_block)
+int get_krealloc_info(void *va, uint32 *size, int *is_block)
 {
     uint32 address = (uint32)va;
 
@@ -424,8 +407,6 @@ static int get_krealloc_info(void *va, uint32 *capacity, int *is_block)
     if (!(pte & PERM_PRESENT))
         return 0;
 
-    // Case 1: realloc by "BLOCK ALLOCATOR"
-
     if (is_buddy_space_page(pte))
     {
         struct BlockMetaData *meta = (struct BlockMetaData *)(address - META_DATA_SIZE);
@@ -435,26 +416,20 @@ static int get_krealloc_info(void *va, uint32 *capacity, int *is_block)
         uint32 block_start = address - META_DATA_SIZE;
         uint32 block_size = BLOCK_SIZE(meta->level);
 
-        if ((block_start & (block_size - 1)) != 0)
-            return 0;
-
-        *capacity = block_size - META_DATA_SIZE;
+        *size = block_size - META_DATA_SIZE;
         *is_block = 1;
 
         return 1;
     }
 
-    // Case 2: realloc by "PAGE ALLOCATOR"
-
     if (address % PAGE_SIZE != 0)
         return 0;
 
     uint16 allocated_pages = get_area_size(address);
-
     if (allocated_pages == 0)
         return 0;
 
-    *capacity = (uint32)allocated_pages * PAGE_SIZE;
+    *size = (uint32)allocated_pages * PAGE_SIZE;
     *is_block = 0;
 
     return 1;
@@ -499,27 +474,24 @@ void *krealloc(void *virtual_address, uint32 new_size) {
 	    return NULL;
 	}
 
-	if (new_size > KERNEL_HEAP_MAX - KERNEL_HEAP_START) {
-	    return NULL;
-	}
-
 	uint32 old_sizeee = 0;
 	int old_is_block = 0;
+	int new_is_block = (new_size <= DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE);
 
 	acquire_kspinlock(&lk);
-	int found = get_krealloc_info(virtual_address, &old_sizeee, &old_is_block);
-	release_kspinlock(&lk);
-
-	if (!found) {
+	if (get_krealloc_info(virtual_address, &old_sizeee, &old_is_block) == 0) {
+		release_kspinlock(&lk);
 		return NULL;
 	}
 
-	int new_is_block = (new_size <= DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE);
+	if (old_is_block && new_is_block) {
+		void *res = realloc_block(virtual_address, new_size);
+		release_kspinlock(&lk);
+		return res;
+	}
+	release_kspinlock(&lk);
 
-	if (old_is_block == new_is_block && new_size <= old_sizeee) {
-		if (old_is_block) {
-	    return virtual_address;
-		}
+	if (!old_is_block && !new_is_block && new_size <= old_sizeee) {
 		uint32 old_pages = old_sizeee / PAGE_SIZE;
 		uint32 new_pages = ROUNDUP(new_size, PAGE_SIZE) / PAGE_SIZE;
 		if (new_pages == old_pages) {

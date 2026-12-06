@@ -7,3 +7,4 @@ obj
 .clangd
 compile_commands.json
 .settings/language.settings.xml
+req_functions.md

@@ -1,8 +1,8 @@
 #include <inc/lib.h>
 
-#define UHEAP_NUM_PAGES ((USER_HEAP_MAX - USER_HEAP_START) / PAGE_SIZE)
-static uint32 buddy_page_bitmap[UHEAP_NUM_PAGES / 32];
-static inline uint32 uheap_page_index(uint32 va) {
+#define UHEAP_PAGES_NUM ((USER_HEAP_MAX - USER_HEAP_START) / PAGE_SIZE)
+uint8 pages_isbuddy[UHEAP_PAGES_NUM];
+inline uint32 page_index(uint32 va) {
   return (va - USER_HEAP_START) / PAGE_SIZE;
 }
 
@@ -34,25 +34,23 @@ void uheap_init() {
 
 int mark_buddy_space_page(uint32 va) {
   if (va < USER_HEAP_START || va >= USER_HEAP_MAX)
-    return 1; // The VA is is not in the boundries of the heap
+    return 1;
 
-  uint32 i = uheap_page_index(va);
-  buddy_page_bitmap[i / 32] |= (1U << (i % 32));
+  pages_isbuddy[page_index(va)] = 1;
   return 0;
 }
 int unmark_buddy_space_page(uint32 va) {
   if (va < USER_HEAP_START || va >= USER_HEAP_MAX)
-    return 1; // The VA is is not in the boundries of the heap
+    return 1;
 
-  uint32 i = uheap_page_index(va);
-  buddy_page_bitmap[i / 32] &= ~(1U << (i % 32));
+  pages_isbuddy[page_index(va)] = 0;
   return 0;
 }
 bool is_buddy_space_page(uint32 va) {
   if (va < USER_HEAP_START || va >= USER_HEAP_MAX)
     return 0;
-  uint32 i = uheap_page_index(va);
-  return (buddy_page_bitmap[i / 32] >> (i % 32)) & 1;
+
+  return pages_isbuddy[page_index(va)] != 0;
 }
 
 //=================================
@@ -208,8 +206,6 @@ void *malloc(uint32 size) {
   if (size == 0)
     return NULL;
   //==============================================================
-  // TODO: [PROJECT'26.IM#2] USER HEAP - [3] malloc
-  // Your code is here
   // TODO: [PROJECT'26.IM#2] USER HEAP - [3] malloc
   // Your code is here
   if (size <= DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE) {

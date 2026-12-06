@@ -44,7 +44,8 @@ void PrintFreeBlockLists() {
 static struct BlockMetaData *find_block_info(void *va) {
   uint32 virt_addr = (uint32)va;
   for (int l = BUDDY_UPPER_LEVEL; l >= BUDDY_LOWER_LEVEL; --l) {
-    uint32 start = virt_addr & ~((uint32)BLOCK_SIZE(l) - 1);
+    uint32 offset_bits_mask = ((uint32)BLOCK_SIZE(l) - 1);
+    uint32 start = virt_addr & ~offset_bits_mask;
     struct BlockMetaData *blk = (struct BlockMetaData *)start;
     if (blk->level == l)
       return blk;
@@ -54,6 +55,10 @@ static struct BlockMetaData *find_block_info(void *va) {
 
 __inline__ uint32 get_block_size(void *va) {
   // TODO: [PROJECT'26.GM#1] DYNAMIC ALLOCATOR - [1] get_block_size
+  if (va == NULL) {
+    panic("calling get_block_size with a null pointer");
+  }
+
   struct BlockMetaData *that_block = find_block_info(va);
   if (that_block != NULL)
     return BLOCK_SIZE(that_block->level);
@@ -72,7 +77,7 @@ static uint32 find_needed_level(uint32 requiredSize) {
   uint32 total_required_size = requiredSize + META_DATA_SIZE;
 
   int needed_level = 32 - __builtin_clz(total_required_size - 1);
-  if (needed_level < BUDDY_LOWER_LEVEL)
+  if (needed_level <= BUDDY_LOWER_LEVEL)
     return BUDDY_LOWER_LEVEL;
 
   return needed_level;
@@ -171,6 +176,10 @@ void free_block(void *va) {
   // TODO: [PROJECT'26.GM#1] DYNAMIC ALLOCATOR - [3] free_block
   // If you remove find_block_info,
   //  make sure to decrease va by sizeof struct BlockMetaData first
+  if (va == NULL) {
+    panic("calling free_block with a null pointer");
+  }
+
   struct BlockMetaData *that_block = find_block_info(va);
   if (that_block == NULL)
     return;
@@ -193,12 +202,14 @@ void *realloc_block(void *va, uint32 newSize) {
   // TODO: [PROJECT'26.BONUS#1] KERNEL REALLOC - realloc_block
   // Your code is here
 
-	  if (va == NULL)
+	  if (va == NULL){
 	    return alloc_block(newSize);
+    }
 
 	  struct BlockMetaData *block = find_block_info(va);
-	  if (block == NULL)
+	  if (block == NULL){
 	    return NULL;
+    }
 
 	  if (newSize == 0) {
 	    free_block(va);
@@ -206,14 +217,16 @@ void *realloc_block(void *va, uint32 newSize) {
 	  }
 
 	  uint32 sizee = BLOCK_SIZE(block->level) - META_DATA_SIZE;
-	  if (newSize <= sizee)
+	  if (find_needed_level(newSize) == block->level){
 	    return va;
+    }
 
 	  void *new_va = alloc_block(newSize);
-	  if (new_va == NULL)
+	  if (new_va == NULL){
 	    return NULL;
+    }
 
-	  memcpy(new_va, va, sizee);
+	  memcpy(new_va, va, newSize < sizee ? newSize : sizee);
 	  free_block(va);
 
 	  return new_va;
