@@ -393,5 +393,5 @@ void sfree(void *virtual_address) {
   // TODO: [PROJECT'26.BONUS#4] EXIT #2 - [3] Free Shared Variables (sfree)
   // Your code is here
   // Comment the following line
-  panic("sfree() is not implemented yet...!!");
+  //panic("sfree() is not implemented yet...!!");
 }
