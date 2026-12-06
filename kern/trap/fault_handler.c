@@ -551,7 +551,7 @@ void page_fault_handler(struct Env *faulted_env, uint32 fault_va) {
         LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), n_ele);
         uint32 *pteH = getPTEfromVA(faulted_env->env_page_directory, n_ele->virtual_address);
         *pteH = *pteH | PERM_PRESENT;
-        tlb_invalidate(faulted_env->env_page_directory, (void *)ROUNDDOWN(tail_ele->virtual_address, PAGE_SIZE));
+        tlb_invalidate(faulted_env->env_page_directory, (void *)ROUNDDOWN(n_ele->virtual_address, PAGE_SIZE));
         // if (tail2_ele != NULL) {
         LIST_REMOVE(&(faulted_env->page_WS_second_list), tail2_ele);
         kfree(tail2_ele);  //* ask angie and omar "what is the difference between kfree() and unmap() " */
