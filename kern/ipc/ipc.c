@@ -268,10 +268,10 @@ int sys_ipc_send(uint32 desthandlemoaz, struct Message *msgmoaz)
 	acquire_kspinlock(&moazmailbox->lk);
 	// if sender not found
 	if(desthandlemoaz !=0){
-		bool haysender=0;
-		for(int i=0;i<MB_MAX_SENDERS;i++)
+		bool haysender = (moazmailbox->ownerID == get_cpu_proc()->env_id);
+		for(int i=0;!haysender && i<MB_MAX_SENDERS;i++)
 		{
-			if(moazmailbox->senders[i]==msgmoaz->senderID)
+			if(moazmailbox->senders[i]==get_cpu_proc()->env_id)
 			{
 				haysender=1;
 				break;

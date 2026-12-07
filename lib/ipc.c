@@ -60,7 +60,7 @@ int ipc_receive(uint32 srcmailboxmoaz, struct Message *msgmoaz)
 	if (msgmoaz == NULL){
 		return E_MB_OPER_FAILED;
 	}
-	if(msgmoaz->receiverID != myEnv->env_id ){
+	if(msgmoaz->receiverID != myEnv->env_id && msgmoaz->receiverID != UINT_MAX){
 		return E_MB_OPER_FAILED;
 	}
 	if(msgmoaz->length > MSG_MAX_SIZE){
@@ -79,7 +79,7 @@ int ipc_broadcast(uint32 destMailboxHandle, struct Message *msg)
 
 
 	        //step1: validating the message by checking the length, senderID, receiverID
-		if (msg->length > MSG_MAX_SIZE || msg->senderID != (uint32)myEnv->env_id || msg->receiverID != UINT_MAX)
+		if (msg == NULL || (msg->type != MSG_NULL && msg->length > MSG_MAX_SIZE) || msg->senderID != (uint32)myEnv->env_id || msg->receiverID != UINT_MAX)
 		   return E_MB_OPER_FAILED;
 
 
